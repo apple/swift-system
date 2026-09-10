@@ -30,7 +30,7 @@ unsigned long long _system_get_ST_NOSYMFOLLOW(void);
 
 // Defined in shims.c, which can include the libc headers they need.
 extern int csystem_io_uring_setup(unsigned int entries,
-                                  struct io_uring_params *p);
+                                  struct swift_io_uring_params *p);
 extern int csystem_io_uring_enter(int fd, unsigned int to_submit,
                                   unsigned int min_complete,
                                   unsigned int flags, void *sig);

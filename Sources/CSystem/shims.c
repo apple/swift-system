@@ -148,7 +148,7 @@ extern int csystem_posix_dup3(int fildes, int fildes2, int flag) {
 # endif
 
 extern int csystem_io_uring_setup(unsigned int entries,
-                                  struct io_uring_params *p) {
+                                  struct swift_io_uring_params *p) {
   return syscall(__NR_io_uring_setup, entries, p);
 }
 

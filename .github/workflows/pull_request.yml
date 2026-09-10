@@ -79,6 +79,9 @@ jobs:
           apt update && apt install -y curl ninja-build jq
           curl -fsSL "https://github.com/Kitware/CMake/releases/download/v4.0.2/cmake-4.0.2-linux-$(uname -m).tar.gz" \
             | tar --strip-components=1 -xz -C /usr/local
+      - name: Check io_uring Header Compatibility
+        shell: bash
+        run: bash Tests/CSystemTests/test-io-uring-header.sh
       - name: Configure Project
         shell: bash
         run: |
