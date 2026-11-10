@@ -60,7 +60,7 @@ try handle.close()
 
 ## Detailed design
 
-Wrapper constants and functions introduced here are `@_alwaysEmitIntoClient`. All APIs carry the availability of the System release that introduces them. The span types require Swift 6.2; see **Implications on adoption**.
+Wrapper constants and functions introduced here are `@_alwaysEmitIntoClient`. All APIs carry the availability of the System release that introduces them. The `Win32.FileHandle` methods here are also declared on `Win32.UnsafeFileHandle`.
 
 Each operation requires a matching right in the handle's `Win32.AccessMask`:
 
@@ -438,7 +438,7 @@ This proposal is additive and ABI-compatible with existing code.
 
 ## Implications on adoption
 
-Everything here is reached through `Win32.FileHandle` and sits behind `#if os(Windows)`, so cross-platform callers must guard their uses. The span types require Swift 6.2, so System will need to raise its toolchain floor.
+Everything here is reached through `Win32.FileHandle` or `Win32.UnsafeFileHandle` and sits behind `#if os(Windows)`, so cross-platform callers must guard their uses. The `Win32.FileHandle` versions also require the experimental trait from [SYS-0011](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0011-win32-filehandle.md).
 
 ## Future directions
 
@@ -473,7 +473,7 @@ Mirror `FileDescriptor.write(_:)` and `FileDescriptor.writeAll(_:)`, keeping the
 Rejected because:
 
 * The two would be the same function for nearly every caller as **Writing** describes. Outside the three cases named there, a successful `WriteFile` on a synchronous handle takes the whole span.
-* A caller who wants individual call handling can slice their span to the documented `DWORD.max` cap and write each piece. A caller who needs a serial port's write time-out to end the write can call `WriteFile` through `unsafeRawHandle` until a future proposal models communications devices.
+* A caller who wants individual call handling can slice their span to the documented `DWORD.max` cap and write each piece. A caller who needs a serial port's write time-out to end the write can call `WriteFile` through `unsafeHandle.rawValue` until a future proposal models communications devices.
 
 ### Return a byte count from `append(_:)`
 

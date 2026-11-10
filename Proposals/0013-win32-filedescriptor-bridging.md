@@ -1,4 +1,4 @@
-# `FileDescriptor` Bridging for `Win32.FileHandle`
+# `FileDescriptor` Bridging for `Win32` File Handles
 
 * Proposal: [SYS-0013](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0013-win32-filedescriptor-bridging.md)
 * Author: [Jonathan Flat](https://github.com/jrflat)
@@ -14,7 +14,7 @@
 
 ## Introduction
 
-This proposal adds conversions in both directions between `FileDescriptor` and `Win32.FileHandle`, the type introduced in [SYS-0011](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0011-win32-filehandle.md).
+This proposal adds conversions in both directions between `FileDescriptor` and `Win32.FileHandle` or `Win32.UnsafeFileHandle`, the types introduced in [SYS-0011](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0011-win32-filehandle.md).
 
 ## Motivation
 
@@ -30,11 +30,11 @@ Even a valid descriptor may have no handle behind it, as with the standard descr
 
 ### Adopting a handle requires unsafe code
 
-`_open_osfhandle` takes a raw handle, and the descriptor it returns owns that handle. So code that holds a `Win32.FileHandle` must first call `relinquish()`, which is `@unsafe`, and close the raw handle if the call fails. A System wrapper can handle these unsafe operations.
+`_open_osfhandle` takes a raw handle, and the descriptor it returns owns that handle. So code that holds a `Win32.FileHandle` must first call `relinquish()`, which is `@unsafe`, and close the handle if the call fails. A System wrapper can handle these unsafe operations.
 
 ## Proposed solution
 
-Add `FileDescriptor.withWin32HandleIfAvailable(_:)`, which lends the backing handle to a closure, and `FileDescriptor.init(adopting:translation:append:)`, which wraps a handle in a descriptor that takes ownership of it.
+Add `FileDescriptor.withWin32HandleIfAvailable(_:)`, which lends the backing handle to a closure, and `FileDescriptor.init(adopting:translation:append:)`, which wraps a handle in a descriptor that takes ownership of it. Each also has a non-experimental counterpart for `Win32.UnsafeFileHandle`, since `Win32.FileHandle` is behind an experimental trait ([SYS-0011](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0011-win32-filehandle.md)).
 
 ```swift
 #if os(Windows)
@@ -104,6 +104,35 @@ extension FileDescriptor {
     append: Bool = false
   ) throws(Errno)
 
+  /// Calls `body` with a copy of the Win32 handle backing this descriptor, if
+  /// it maps to a usable handle.
+  ///
+  /// `body` isn't called for an invalid descriptor, a descriptor with no
+  /// underlying handle, or a descriptor over an overlapped handle. The copy is
+  /// valid only for the duration of the call, and the descriptor must stay
+  /// open until `body` returns.
+  ///
+  /// The corresponding C function is `_get_osfhandle`.
+  @unsafe
+  public func withUnsafeWin32HandleIfAvailable<R: ~Copyable, E: Error>(
+    _ body: (Win32.UnsafeFileHandle) throws(E) -> R
+  ) throws(E) -> R?
+
+  /// Wraps a Win32 handle in a C runtime file descriptor, taking ownership of
+  /// the handle.
+  ///
+  /// On success, the returned descriptor owns the handle. On failure, this
+  /// initializer closes the handle before throwing. Either way, don't use
+  /// `handle` or any copy of it afterward.
+  ///
+  /// The corresponding C function is `_open_osfhandle`.
+  @unsafe
+  public init(
+    unsafelyAdopting handle: Win32.UnsafeFileHandle,
+    translation: TranslationMode = .binary,
+    append: Bool = false
+  ) throws(Errno)
+
   /// The C runtime's translation mode for a file descriptor.
   @frozen
   public struct TranslationMode: RawRepresentable, Sendable, Hashable, Codable {
@@ -132,7 +161,7 @@ extension FileDescriptor {
 
 `FileDescriptor.init(adopting:)` consumes its handle and does not return ownership on failure. It throws `Errno` because it lives on `FileDescriptor`. The `translation` and `append` parameters cover every `_open_osfhandle` flag except the implicit `_O_RDONLY`, which is `0x0000` on Windows, and `_O_WTEXT`. Despite its documentation, `_open_osfhandle` ignores `_O_WTEXT` and produces a binary descriptor, and in Unicode mode an odd-length read or write terminates the process by default, so `FileDescriptor.TranslationMode` omits it. `_open_osfhandle` also rejects a handle whose `GetFileType` is `FILE_TYPE_UNKNOWN`, so the initializer throws `Errno.invalidArgument` if so. The C runtime's `_read` and `_write` call `ReadFile` and `WriteFile` with a null `lpOverlapped`, so an overlapped handle would carry the same hazard as **Synchronous handles only** in [SYS-0011](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0011-win32-filehandle.md) describes.
 
-`Win32.DirectoryHandle` ([SYS-0012](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0012-win32-opening-handles.md)) has no bridge: `_open_osfhandle` on a directory handle produces a descriptor that can't be read or written.
+`Win32.DirectoryHandle` and `Win32.UnsafeDirectoryHandle` ([SYS-0012](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0012-win32-opening-handles.md)) have no bridge: `_open_osfhandle` on a directory handle produces a descriptor that can't be read or written.
 
 ## Source compatibility
 
@@ -144,7 +173,7 @@ This proposal is additive and ABI-compatible with existing code.
 
 ## Implications on adoption
 
-These `FileDescriptor` extensions sit behind `#if os(Windows)`, so cross-platform callers must guard their uses.
+These `FileDescriptor` extensions sit behind `#if os(Windows)`, so cross-platform callers must guard their uses. `FileDescriptor.withWin32HandleIfAvailable(_:)` and `FileDescriptor.init(adopting:translation:append:)` also require the experimental trait since they use `Win32.FileHandle`.
 
 ## Future directions
 
@@ -169,6 +198,8 @@ Rejected because:
 | --- | --- |
 | `FileDescriptor.withWin32HandleIfAvailable(_:)` | `_get_osfhandle`, guarded by `_set_thread_local_invalid_parameter_handler`, then `NtQueryInformationFile` with `FileModeInformation` |
 | `FileDescriptor.init(adopting:translation:append:)` | `_open_osfhandle` |
+| `FileDescriptor.withUnsafeWin32HandleIfAvailable(_:)` | same as `FileDescriptor.withWin32HandleIfAvailable(_:)` |
+| `FileDescriptor.init(unsafelyAdopting:translation:append:)` | `_open_osfhandle` |
 | `FileDescriptor.TranslationMode` | `_O_BINARY`, `_O_TEXT` |
 
 Testing was performed on an ARM64 Windows 11 VM (build 22631). The `_open_osfhandle` and overlapped-handle results were reproduced on an x64 Windows 11 PC (build 26200).

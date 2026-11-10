@@ -21,9 +21,9 @@ It's the foundation for a series of proposals that nest their types in the names
 | API | Proposal |
 | --- | --- |
 | `Win32` namespace, `Win32Error` | This proposal |
-| `Win32.FileHandle`, ownership and closing | [SYS-0011](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0011-win32-filehandle.md) |
+| `Win32.FileHandle`, `Win32.UnsafeFileHandle`, ownership and closing | [SYS-0011](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0011-win32-filehandle.md) |
 | Opening files and directories, duplication, and reopening | [SYS-0012](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0012-win32-opening-handles.md) |
-| `FileDescriptor` bridging for `Win32.FileHandle` | [SYS-0013](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0013-win32-filedescriptor-bridging.md) |
+| `FileDescriptor` bridging for `Win32` file handles | [SYS-0013](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0013-win32-filedescriptor-bridging.md) |
 | Reading, writing, seeking, flushing, and resizing | [SYS-0014](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0014-win32-file-io.md) |
 | `Win32.FileType` | [SYS-0015](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0015-win32-file-type.md) |
 | Byte-range locking | [SYS-0016](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0016-win32-byte-range-locking.md) |

@@ -14,7 +14,7 @@
 
 ## Introduction
 
-This proposal adds opening, duplication, reopening, and inheritance control to `Win32.FileHandle`, the type introduced in [SYS-0011](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0011-win32-filehandle.md), along with `Win32.DirectoryHandle` for directories.
+This proposal adds opening, duplication, reopening, and inheritance control to `Win32.FileHandle` and `Win32.UnsafeFileHandle` ([SYS-0011](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0011-win32-filehandle.md)), as well as `Win32.DirectoryHandle` and `Win32.UnsafeDirectoryHandle` for directories.
 
 ## Motivation
 
@@ -42,7 +42,7 @@ The rest of the mapping is similarly narrow. The adapter maps `_O_CREAT`, `_O_EX
 
 ## Proposed solution
 
-Give `Win32.FileHandle` a `CreateFileW` wrapper whose parameters model Win32's own argument structure rather than POSIX `oflag` bits. Add `Win32.DirectoryHandle` for directories, with the same ownership model.
+Give `Win32.FileHandle` and `Win32.UnsafeFileHandle` a `CreateFileW` wrapper whose parameters model Win32's own argument structure rather than POSIX `oflag` bits. Add `Win32.DirectoryHandle` and `Win32.UnsafeDirectoryHandle` for directories, mirroring the two file handle types.
 
 ```swift
 #if os(Windows)
@@ -182,6 +182,8 @@ Notes on the signature:
   - Note: `CreateFileW` sets the last error on every success, to `ERROR_ALREADY_EXISTS` or `ERROR_SUCCESS`, so a stale error is never misread as "already existed".
   - Note: The `.openAlways` and `.createAlways` dispositions remain reachable through `open`, where they discard `existed`.
 
+`Win32.UnsafeFileHandle` gets the same `open` and `openOrCreate` returning a `Win32.UnsafeFileHandle` or `Win32.UnsafeFileHandle.OpenOrCreateResult`, respectively. Its `templateFile` argument is a copyable `Win32.UnsafeFileHandle?`.
+
 ### Opening a directory
 
 ```swift
@@ -196,15 +198,45 @@ extension Win32 {
   @frozen @safe
   public struct DirectoryHandle: ~Copyable, Sendable {
     @unsafe
-    public init?(unsafelyAdopting raw: HANDLE?)
+    public init(unsafelyAdopting handle: UnsafeDirectoryHandle)
 
     @unsafe
-    public var unsafeRawHandle: HANDLE { get }
+    public var unsafeHandle: UnsafeDirectoryHandle { get }
 
     @unsafe
-    public consuming func relinquish() -> HANDLE
+    public consuming func relinquish() -> UnsafeDirectoryHandle
 
     public consuming func close() throws(Win32Error)
+  }
+
+  /// An open directory.
+  ///
+  /// Opening one applies `FILE_FLAG_BACKUP_SEMANTICS`. This type has no
+  /// read or write surface because `ReadFile` and `WriteFile` fail on a
+  /// directory handle.
+  ///
+  /// - Warning: If you own the handle, call ``close()`` or ``closeAfter(_:)``
+  ///   exactly once to avoid leaking it, and don't use any copy afterward.
+  ///   Windows reuses handle values, so a stale copy can name a different
+  ///   object. Prefer ``Win32/DirectoryHandle`` when one value can own the
+  ///   handle.
+  ///
+  /// The corresponding C type is `HANDLE`.
+  @frozen @unsafe
+  public struct UnsafeDirectoryHandle: RawRepresentable, Hashable,
+                                       @unchecked Sendable {
+    public let rawValue: HANDLE
+    public init?(rawValue: HANDLE)
+    public func close() throws(Win32Error)
+
+    public func closeAfter<R: ~Copyable>(
+      _ body: () throws(Win32Error) -> R
+    ) throws(Win32Error) -> R
+
+    @_disfavoredOverload
+    public func closeAfter<R: ~Copyable>(
+      _ body: () throws -> R
+    ) throws -> R
   }
 }
 
@@ -233,7 +265,7 @@ extension Win32.DirectoryHandle {
 
 Developers may be unaware that `FILE_FLAG_BACKUP_SEMANTICS` is required to open a directory. A separate `Win32.DirectoryHandle` type makes this common use case reachable without that knowledge. The type also removes the read and write surface that `ReadFile` and `WriteFile` reject at runtime.
 
-`Win32.DirectoryHandle` has the ownership model and conformances of `Win32.FileHandle`, described in [SYS-0011](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0011-win32-filehandle.md).
+`Win32.DirectoryHandle` and `Win32.UnsafeDirectoryHandle` have the ownership model and conformances of `Win32.FileHandle` and `Win32.UnsafeFileHandle`, described in [SYS-0011](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0011-win32-filehandle.md). `Win32.DirectoryHandle` is behind the same experimental trait, and `Win32.UnsafeDirectoryHandle` gets the same `open`, returning a `Win32.UnsafeDirectoryHandle`.
 
 `Win32.DirectoryHandle` has no `disposition`, `attributes`, `securityDescriptor`, or `templateFile` parameter. Creating a directory requires `CreateDirectoryW`, not `CreateFileW`, and should be considered in a future proposal.
 
@@ -327,7 +359,7 @@ extension Win32 {
 }
 ```
 
-`Win32.SecurityDescriptor` mirrors the handle types: owning, noncopyable, and `Sendable`. Win32 functions return descriptors in `LocalAlloc` memory that no Swift value owns, so a borrowing wrapper isn't feasible. Without a safe constructor, every use of `securityDescriptor:` would require `@unsafe` adoption, so this proposal provides SDDL parsing to start:
+`Win32.SecurityDescriptor` mirrors the handle types: owning, noncopyable, and `Sendable`. Unlike the handle owners, it isn't behind the experimental trait because its `deinit` only frees memory. Win32 functions return descriptors in `LocalAlloc` memory that no Swift value owns, so a borrowing wrapper isn't feasible. Without a safe constructor, every use of `securityDescriptor:` would require `@unsafe` adoption, so this proposal provides SDDL parsing to start:
 
 ```swift
 let sd: Win32.SecurityDescriptor? = try .init(sddl: "D:P(A;;GA;;;SY)(A;;GA;;;BA)")
@@ -390,7 +422,7 @@ extension Win32.FileHandle {
 }
 ```
 
-`Win32.DirectoryHandle` gets the same four members. Its `duplicate` and `reopen` return a `Win32.DirectoryHandle`, and its `reopen` adds `FILE_FLAG_BACKUP_SEMANTICS`.
+`Win32.DirectoryHandle` gets the same four members. Its `duplicate` and `reopen` return a `Win32.DirectoryHandle`, and its `reopen` adds `FILE_FLAG_BACKUP_SEMANTICS`. `Win32.UnsafeFileHandle` and `Win32.UnsafeDirectoryHandle` get them too, and their `duplicate` and `reopen` return their own type.
 
 `duplicate(access:inheritable:)` covers the common same-process case and mirrors `FileDescriptor.duplicate(as:retryOnInterrupt:)`. A `nil` `access` passes `DUPLICATE_SAME_ACCESS`. Duplicating into another process requires a target process handle and is out of scope for this proposal.
 
@@ -406,7 +438,7 @@ This proposal is additive and ABI-compatible with existing code.
 
 ## Implications on adoption
 
-Everything here sits behind `#if os(Windows)`, so cross-platform callers must guard their uses.
+Everything here sits behind `#if os(Windows)`, so cross-platform callers must guard their uses. `Win32.DirectoryHandle` and everything declared on `Win32.FileHandle` also require the experimental trait from [SYS-0011](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0011-win32-filehandle.md).
 
 ## Future directions
 
@@ -470,6 +502,7 @@ Rejected because it makes every caller go through `.handle`, when only the minor
 | Swift | C |
 | --- | --- |
 | `Win32.DirectoryHandle` | `HANDLE` |
+| `Win32.UnsafeDirectoryHandle` | `HANDLE` |
 | `Win32.SecurityDescriptor` | `PSECURITY_DESCRIPTOR` |
 | `Win32.SecurityDescriptor.init(sddl:)` | `ConvertStringSecurityDescriptorToSecurityDescriptorW` with `SDDL_REVISION_1` |
 | `Win32.SecurityDescriptor.deinit` | `LocalFree` |

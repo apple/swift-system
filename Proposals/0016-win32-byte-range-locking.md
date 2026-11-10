@@ -49,7 +49,7 @@ try handle.close()
 
 ## Detailed design
 
-Wrapper constants and functions introduced here are `@_alwaysEmitIntoClient`. All APIs carry the availability of the System release that introduces them.
+Wrapper constants and functions introduced here are `@_alwaysEmitIntoClient`. All APIs carry the availability of the System release that introduces them. The `Win32.FileHandle` methods here are also declared on `Win32.UnsafeFileHandle`.
 
 ```swift
 extension Win32 {
@@ -165,7 +165,7 @@ This proposal is additive and ABI-compatible with existing code.
 
 ## Implications on adoption
 
-Everything here is reached through `Win32.FileHandle` and sits behind `#if os(Windows)`, so cross-platform callers must guard their uses.
+Everything here is reached through `Win32.FileHandle` or `Win32.UnsafeFileHandle` and sits behind `#if os(Windows)`, so cross-platform callers must guard their uses. The `Win32.FileHandle` versions also require the experimental trait from [SYS-0011](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0011-win32-filehandle.md).
 
 ## Future directions
 
