@@ -10,7 +10,7 @@
 #if compiler(>=6.2) && $Lifetimes
 #if os(Linux)
 
-import CSystem
+public import CSystemIOUring
 
 @usableFromInline
 internal enum IORequestCore {
@@ -274,13 +274,17 @@ extension IORing.Request {
     ///         continue
     ///     }
     ///     armed = completion.flags.contains(.moreCompletions)
+    ///     if let error = completion.error {
+    ///         // The poll ended with an error, such as `.canceled`.
+    ///         throw error
+    ///     }
     ///     // Handle incoming connection
     /// }
     /// ```
     ///
-    /// If the poll ends with an error, such as ``Errno/canceled``,
-    /// ``IORing/blockingConsumeCompletion(timeout:)`` throws that error
-    /// instead of returning the completion.
+    /// If the poll ends with an error, such as ``Errno/canceled``, its last
+    /// completion carries that error in ``IORing/Completion/error`` and
+    /// doesn't contain `.moreCompletions`.
     ///
     /// - Parameters:
     ///   - file: The file descriptor to monitor for I/O events.
@@ -364,6 +368,8 @@ extension IORing.Request {
         .init(core: .write(file: file, buffer: buffer, offset: offset, context: context))
     }
 
+    @available(*, deprecated, message: "Use the overload accepting UnsafeRawBufferPointer instead.")
+    @_disfavoredOverload
     @inlinable public static func write(
         _ buffer: UnsafeMutableRawBufferPointer,
         into file: IORing.RegisteredFile,
@@ -374,6 +380,8 @@ extension IORing.Request {
                 file: file, buffer: buffer, offset: offset, context: context))
     }
 
+    @available(*, deprecated, message: "Use the overload accepting UnsafeRawBufferPointer instead.")
+    @_disfavoredOverload
     @inlinable public static func write(
         _ buffer: UnsafeMutableRawBufferPointer,
         into file: FileDescriptor,
@@ -383,6 +391,60 @@ extension IORing.Request {
         .init(
             core: .writeUnregistered(file: file, buffer: buffer, offset: offset, context: context)
         )
+    }
+
+    /// Creates a request to write an unregistered buffer to a registered file.
+    ///
+    /// The request does not copy the buffer's contents. Keep its storage alive
+    /// and unchanged until the operation completes. The write only reads from
+    /// the buffer; it does not modify its contents.
+    ///
+    /// - Parameters:
+    ///   - buffer: The bytes to write.
+    ///   - file: The registered file to write to.
+    ///   - offset: The byte offset in the file at which to begin writing.
+    ///     Ignored for non-seekable files. Defaults to `0`.
+    ///   - context: An application-specific value passed through to the
+    ///     completion event. Defaults to `0`.
+    /// - Returns: An I/O ring write request. A successful completion's result
+    ///   is the number of bytes written, which may be less than the buffer's count.
+    @inlinable public static func write(
+        _ buffer: UnsafeRawBufferPointer,
+        into file: IORing.RegisteredFile,
+        at offset: UInt64 = 0,
+        context: UInt64 = 0
+    ) -> IORing.Request {
+        // The shared request encoder uses a mutable pointer, but writes only read the buffer.
+        .init(core: .writeUnregisteredSlot(
+            file: file, buffer: UnsafeMutableRawBufferPointer(mutating: buffer), offset: offset, context: context
+        ))
+    }
+
+    /// Creates a request to write an unregistered buffer to a file descriptor.
+    ///
+    /// The request does not copy the buffer's contents. Keep its storage alive
+    /// and unchanged until the operation completes. The write only reads from
+    /// the buffer; it does not modify its contents.
+    ///
+    /// - Parameters:
+    ///   - buffer: The bytes to write.
+    ///   - file: The file descriptor to write to.
+    ///   - offset: The byte offset in the file at which to begin writing.
+    ///     Ignored for non-seekable files. Defaults to `0`.
+    ///   - context: An application-specific value passed through to the
+    ///     completion event. Defaults to `0`.
+    /// - Returns: An I/O ring write request. A successful completion's result
+    ///   is the number of bytes written, which may be less than the buffer's count.
+    @inlinable public static func write(
+        _ buffer: UnsafeRawBufferPointer,
+        into file: FileDescriptor,
+        at offset: UInt64 = 0,
+        context: UInt64 = 0
+    ) -> IORing.Request {
+        // The shared request encoder uses a mutable pointer, but writes only read the buffer.
+        .init(core: .writeUnregistered(
+            file: file, buffer: UnsafeMutableRawBufferPointer(mutating: buffer), offset: offset, context: context
+        ))
     }
 
     @inlinable public static func close(
