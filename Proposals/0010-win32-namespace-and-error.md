@@ -46,25 +46,21 @@ Windows exposes file system functionality at several layers, and it matters whic
 | C runtime (UCRT) | `_open_osfhandle`, `_get_osfhandle`, `_read`, `_close` | Yes. This is how `FileDescriptor` works today. |
 | Shell, COM, WinRT, .NET | `IFileOperation`, `Windows.Storage` | No. Different app models. |
 
-Win32 is the documented, stable, ABI-committed system interface for desktop Windows, and System already uses it internally. System's Windows adapters implement `open` by calling `CreateFileW` directly rather than `_wopen`, then convert the handle to a descriptor with `_open_osfhandle`. What System lacks is a place to name the Win32 layer in its public APIs.
+Win32 is the documented, stable, ABI-committed system interface for desktop Windows, and System already uses it internally. What System lacks is a place to name the Win32 layer in its public APIs.
 
 ### System has no home for Windows-native APIs
 
-The library already treats POSIX and Windows file metadata as disjoint surfaces. `UserID`, `GroupID`, `DeviceID`, and `Inode` are declared entirely inside `#if !os(Windows)`. [SYS-0006](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0006-system-stat.md) proposes `Stat` for Unix-like platforms only, where we argue in its **Alternatives considered**:
+The library already treats POSIX and Windows file metadata as disjoint surfaces. [SYS-0006](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0006-system-stat.md) implements `Stat` and related types for Unix-like platforms only, where we argue in its **Alternatives considered**:
 
 > Rather than forcing Windows file metadata semantics into a cross-platform `Stat` type, we should instead create Windows-specific types that give developers full access to platform-native file metadata.
 
-Those Windows-specific types need somewhere to live, and it shouldn't be the top level, where the natural names would conflict. System already declares `FileType` and `FileFlags` for other platforms, and [SYS-0012](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0012-win32-opening-handles.md) and [SYS-0015](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0015-win32-file-type.md) need Windows types with those names and different meanings. A top-level `FileHandle` would collide with Foundation's. System has a shipped precedent for the alternative. `Mach` is a caseless `enum` that serves purely as a namespace for a family of platform-specific types. A `Win32` namespace follows that precedent.
+Those Windows-specific types need somewhere to live, and it shouldn't be the top level, where the natural names would conflict. System already declares `FileType` and `FileFlags` for other platforms, and a top-level `FileHandle` would collide with Foundation's. System has a shipped precedent for the alternative. `Mach` is a caseless `enum` that serves purely as a namespace for a family of platform-specific types. A `Win32` namespace follows that precedent.
 
 ### `Errno` can't express Windows failures
 
 Every Windows failure in System is currently reported as an `Errno`, mapped either by the Microsoft C runtime's `_dosmaperr` table or by System's internal `_mapWindowsErrorToErrno`, which approximates that table with a few additions. The mapping's purpose is to make the POSIX shim behave: when `FileDescriptor.read` fails, something has to go in `errno`, and `_dosmaperr` is what the CRT would have put there. `Errno` is fit for that purpose, but unfit for reporting errors from a Win32-native API.
 
-Many Windows failures have no POSIX analog, such as a sharing violation, a mapped-file conflict, or pending overlapped I/O. `Errno` has no value for them, so any mapping loses them, but System's mapping loses more than is appropriate for true Windows support.
-
-**It folds several thousand codes onto sixteen.** The table names about fifty error codes and covers fewer than a hundred in total, while `winerror.h` defines several thousand. Every code the table does not recognize, such as `ERROR_NOT_SUPPORTED` (50), becomes `EINVAL`, indistinguishable from a genuinely invalid argument. Of the 32 failure codes this proposal names, 14 aren't in the table at all, and 24 end up as either `EINVAL` or `EACCES`.
-
-**It merges failures that need different responses.** Everything from code 19 through 36 becomes `EACCES`:
+Many Windows failures have no POSIX analog, such as a sharing violation, a mapped-file conflict, or pending overlapped I/O. `Errno` has no value for them, so the mapping loses that information. It folds the several thousand codes in `winerror.h` onto just 16 `Errno` values, and every code the table doesn't recognize becomes `EINVAL`. This merges Windows failures that need different responses. For example, everything from code 19 through 36 becomes `EACCES`:
 
 | Code | Meaning | Maps to |
 | --- | --- | --- |
@@ -74,17 +70,15 @@ Many Windows failures have no POSIX analog, such as a sharing violation, a mappe
 | `ERROR_SHARING_VIOLATION` (32) | Another process holds an incompatible open | `EACCES` |
 | `ERROR_LOCK_VIOLATION` (33) | A byte-range lock blocked the access | `EACCES` |
 
-A media failure, a device that's not ready, and a sharing violation are three different problems with three different responses, and all of them are indistinguishable from a genuine `ERROR_ACCESS_DENIED`. `ERROR_SHARING_VIOLATION` matters most to Windows callers, because it's retryable.
+A media failure, a device that's not ready, and a sharing violation are three different problems with three different responses, and all of them are indistinguishable from a genuine `ERROR_ACCESS_DENIED`.
 
-**It turns control-flow signals into ordinary failures.** `ERROR_MORE_DATA` (234) is a retry instruction, and a caller that can't distinguish it from `EINVAL` can't write the grow-and-retry loop that Windows' variable-length query APIs require. `ERROR_NO_MORE_FILES` (18) ends an enumeration, but it maps to `ENOENT`.
+The `Errno` mapping also turns a control-flow signal like `ERROR_MORE_DATA` (234) into an ordinary failure (`EINVAL`), so a caller can't write the grow-and-retry loop that Windows' variable-length query APIs require. Similarly, `ERROR_NO_MORE_FILES` (18) ends an enumeration, but it maps to `ENOENT`.
 
-**It misses even the POSIX analogs that exist.** `ERROR_NO_DATA` (232) is what's reported when writing to a pipe whose reader has closed, so `FileDescriptor.write` throws `EINVAL` where Linux and Darwin report `EPIPE`. `ERROR_FILE_TOO_LARGE` (223), which reports a size limit, likewise becomes `EINVAL` rather than `EFBIG`.
-
-None of this is a defect in `_mapWindowsErrorToErrno`. The shim's job is to match what the C runtime does, and it does. The problem is that the destination type can't carry the code Windows reported.
+None of this is a defect in the mapping itself. The shim's job is to match what the C runtime does, and it does. The problem is that the destination type can't carry the code Windows reported.
 
 ## Proposed solution
 
-Add `Win32`, a namespace available on Windows and scoped to the Win32 layer, and `Win32Error`, the error currency for everything in it. `Win32Error` is top-level, like `Errno`, because error domains can be useful as top-level types even when their APIs are namespaced. Also provide a public `Errno(approximating: Win32Error)` conversion for callers who want a POSIX approximation (such as a cross-platform library that throws `Errno` on every platform), and document that it's lossy.
+Add `Win32`, a namespace available on Windows and scoped to the Win32 layer, and `Win32Error`, the error type for everything in it. `Win32Error` is top-level, like `Errno`. Also provide a public `Errno(approximating: Win32Error)` conversion for callers who want a POSIX approximation (such as a cross-platform library that throws `Errno` on every platform), and document that it's lossy.
 
 ```swift
 #if os(Windows)
@@ -95,9 +89,9 @@ do {
 } catch Win32Error.sharingViolation {
   // Retryable: another process has the file open with an incompatible share mode.
 } catch let error {
-  log("open failed: \(error)")                   // localized system message
-  log("open failed: \(error.debugDescription)")  // ERROR_ACCESS_DENIED (5, 0x5)
-  throw Errno(approximating: error)              // an explicitly lossy conversion
+  print("Open failed: \(error)")                   // Localized system message
+  print("Open failed: \(error.debugDescription)")  // ERROR_ACCESS_DENIED (5, 0x5)
+  throw Errno(approximating: error)                // An explicitly lossy conversion
 }
 #endif
 ```
@@ -125,8 +119,6 @@ public struct Win32Error: Error {}
 #endif
 ```
 
-In package builds, other platforms get an unavailable stub for `Win32`, `Win32Error`, and nested types, so naming one as a type reports that it's Windows-only. Their members aren't declared on other platforms.
-
 ### `Win32Error`
 
 ```swift
@@ -147,10 +139,14 @@ public struct Win32Error: RawRepresentable, Error, Sendable, Hashable, Codable {
 
   /// No error.
   ///
+  /// In rare cases, a Win32 function fails while `GetLastError` reports this
+  /// code, so a `throws(Win32Error)` API can throw it.
+  ///
   /// The corresponding C constant is `ERROR_SUCCESS`.
   public static var success: Win32Error { get }
 
   // ... the curated set of named codes:
+
   public static var invalidFunction: Win32Error { get }        // ERROR_INVALID_FUNCTION
   public static var fileNotFound: Win32Error { get }           // ERROR_FILE_NOT_FOUND
   public static var pathNotFound: Win32Error { get }           // ERROR_PATH_NOT_FOUND
@@ -185,6 +181,9 @@ public struct Win32Error: RawRepresentable, Error, Sendable, Hashable, Codable {
   public static var cannotResolveFileName: Win32Error { get }  // ERROR_CANT_RESOLVE_FILENAME
 
   // ... and a code System synthesizes, which Windows never reports:
+
+  /// A transfer stopped because a Win32 function succeeded without moving
+  /// any data, such as a `WriteFile` that wrote zero bytes.
   public static var incompleteTransfer: Win32Error { get }     // 0xA0535901
 
   /// Whether this is a code that System synthesizes instead of one that
@@ -193,7 +192,21 @@ public struct Win32Error: RawRepresentable, Error, Sendable, Hashable, Codable {
 }
 
 extension Win32Error: CustomStringConvertible, CustomDebugStringConvertible {
+  /// A localized description of the error.
+  ///
+  /// If Windows doesn't provide a message for the error code, this property
+  /// returns ``debugDescription``. For a synthesized code, this property
+  /// returns a fixed English message instead.
+  ///
+  /// The corresponding C function is `FormatMessageW`.
   public var description: String { get }
+
+  /// A locale-independent description of the error, suitable for tests and
+  /// structured logs.
+  ///
+  /// A code with a named constant shows its symbolic name and value, such
+  /// as `ERROR_SHARING_VIOLATION (32, 0x20)`. Any other code shows only its
+  /// value, such as `(12345, 0x3039)`.
   public var debugDescription: String { get }
 }
 
@@ -202,43 +215,13 @@ extension Win32Error {
 }
 ```
 
-The named constants are not exhaustive. They cover every code that System's Win32 APIs document plus codes that callers commonly branch on, and `rawValue` covers everything else. A `struct` over `DWORD` keeps unknown codes representable and round-trippable, which is required for a type modeling an error space of several thousand values that any application can extend with `SetLastError`.
+The named constants are not exhaustive. They cover every code that System's Win32 APIs document plus codes that callers commonly branch on.
 
 The last code is System's own and uses a base of `0xA0535900`. It sets the customer bit (29) and the severity bit (31), so it's a customer-defined failure `HRESULT` rather than a system error code. `isSynthesized` checks for System's base.
 
-System may reuse a Windows code if it accurately describes the condition, even for a check Windows doesn't make itself. For example, a wrapper throws `.invalidParameter` for an argument it rejects before calling Win32, such as an overlapped flag or a negative offset, and `.notDirectory` when a directory open doesn't resolve to a directory. System only synthesizes a code when no Windows code fits. One example is `.incompleteTransfer`, which is thrown in [SYS-0014](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0014-win32-file-io.md) when a `WriteFile` succeeds without writing anything.
+System may reuse a Windows code if it accurately describes the condition, even for a check Windows doesn't make itself. For example, a System wrapper throws `.invalidParameter` for an argument it rejects before calling Win32, such as an overlapped flag or a negative offset. System only synthesizes a code when no Windows code fits.
 
-`~=` lets a `catch` clause match a `Win32Error` pattern against an untyped error, as `Errno`'s does.
-
-### `description` and `debugDescription`
-
-Like `Errno`, `Win32Error` provides a human-readable `description` using `FormatMessageW`. As with `strerror`, the message varies by language, so it's suitable for display or logging, but not for programmatic matching. `FormatMessageW` allocates, so `description` should be avoided in hot paths. `description` strips the trailing `\r\n` that system messages end with, and falls back to a numeric rendering when `FormatMessageW` fails.
-
-`debugDescription` gives the symbolic constant with the decimal and hexadecimal value, such as `ERROR_SHARING_VIOLATION (32, 0x20)`, and the numeric form alone for codes that have no name. It's locale-independent and suitable for tests or structured logs.
-
-A synthesized code has no system message, so both properties render it from a local table instead.
-
-### Capturing the last error
-
-`GetLastError` is thread-local and volatile. The next Win32 call on the thread clobbers it, and so can an ARC release that runs a `deinit` between the failing call and the error read. Every wrapper in the namespace must capture the code into a `Win32Error` immediately at the failure site.
-
-Some Win32 functions return a value that can mean either success or failure, such as `GetFileType`'s `FILE_TYPE_UNKNOWN` ([SYS-0015](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0015-win32-file-type.md)), and don't clear the last error when they succeed. In this case, a System wrapper must call `SetLastError(ERROR_SUCCESS)` before the function so users don't have to.
-
-Certain Win32 functions may succeed and set the last error to a code that carries information. For example, `CreateFileW` with `OPEN_ALWAYS` or `CREATE_ALWAYS` can return a valid handle and set `ERROR_ALREADY_EXISTS` to report that the file already existed. A `throws` signature can't express this, so System APIs must surface it through parameter or return types instead. See [SYS-0012](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0012-win32-opening-handles.md). If the code instead means the operation didn't happen, the wrapper throws it. For instance, a console `ReadFile` interrupted by Ctrl+C succeeds with `ERROR_OPERATION_ABORTED`, so the reads in [SYS-0014](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0014-win32-file-io.md) throw `.operationAborted` instead of reporting the end of the file.
-
-A Win32 function may also fail while `GetLastError` reports `ERROR_SUCCESS`:
-
-```c
-if (!SomeWin32Function(...)) {
-  DWORD error = GetLastError();  // can be ERROR_SUCCESS
-}
-```
-
-Wrappers throw the code exactly as `GetLastError` reports it, so a `throws(Win32Error)` API can throw `.success`.
-
-### Interoperating with `Errno`
-
-The conversion to `Errno` is lossy:
+### Converting to `Errno`
 
 ```swift
 extension Errno {
@@ -252,7 +235,7 @@ extension Errno {
 }
 ```
 
-This gives the existing internal `Errno(windowsError:)` a public spelling. Its behavior does not change, because the POSIX shim still needs the behavior, but the lossiness becomes part of the contract instead of an implementation detail. The `approximating:` label carries that warning at the call site.
+This is the mapping System already uses when a `FileDescriptor` operation calls Win32 directly, so a converted error would match the `Errno` in that case.
 
 ## Source compatibility
 
@@ -293,9 +276,9 @@ These stages could follow the proposals in the **Introduction**:
 
 ### `HResult` and `NTStatus`
 
-Some Win32 functions (the `PathCch*` family in particular) report an `HRESULT` rather than a system error code, and System's Windows path canonicalization already flattens one with a private helper. System will eventually need a public story for this, most likely a minimal `HResult` wrapper with a `var win32Error: Win32Error?` that extracts the code only when the facility is `FACILITY_WIN32`.
+Some Win32 functions (the `PathCch*` family in particular) report an `HRESULT` rather than a system error code. System will eventually need a public story for this, most likely a minimal `HResult` wrapper with a `var win32Error: Win32Error?` that extracts the code only when the facility is `FACILITY_WIN32`.
 
-Similarly, a minimal `NTStatus` wrapper over the signed `NTSTATUS` would serve callers of `Nt*` functions, without System wrapping the NT Native API itself.
+Similarly, a minimal `NTStatus` wrapper over `NTSTATUS` would serve callers of `Nt*` functions, without System wrapping the NT Native API itself.
 
 None of the proposals in this series need either type, so they're left out for now.
 
@@ -405,7 +388,5 @@ On top of this, a misleading "successful" `description` can only come from a fai
 | Swift | C |
 | --- | --- |
 | `Win32Error` | `DWORD` system error code |
-| `Win32Error.description` | `FormatMessageW` with `FORMAT_MESSAGE_FROM_SYSTEM`, `FORMAT_MESSAGE_ALLOCATE_BUFFER`, and `FORMAT_MESSAGE_IGNORE_INSERTS` |
+| `Win32Error.description` | `FormatMessageW` |
 | `Errno.init(approximating:)` | `_dosmaperr` (as `_mapWindowsErrorToErrno`) |
-
-Testing was performed on an ARM64 Windows 11 VM (build 22631). The pipe error codes were reproduced on an x64 Windows 11 PC (build 26200).
