@@ -50,6 +50,18 @@ jobs:
       enable_android_sdk_checks: true
       enable_freebsd_checks: true
 
+  experimental-win32-handle-owners:
+    name: Test with ExperimentalWin32HandleOwners
+    uses: swiftlang/github-workflows/.github/workflows/swift_package_test.yml@0.0.18
+    with:
+      swift_flags: "--traits ExperimentalWin32HandleOwners -Xbuild-tools-swiftc -DSYSTEM_CI"
+      enable_linux_checks: false
+      enable_windows_checks: true
+      windows_exclude_swift_versions: |
+        [
+          {"swift_version": "6.1"},
+        ]
+
   build-abi-stable:
     name: Build ABI Stable
     uses: swiftlang/github-workflows/.github/workflows/swift_package_test.yml@0.0.18

@@ -21,7 +21,12 @@ public enum Win32 {}
 // Package builds on other platforms get unavailable stubs for `Win32` and
 // `Win32Error`. Non-package builds omit them to avoid exporting ABI symbols.
 @available(*, unavailable, message: "Win32 APIs are only available on Windows.")
-public enum Win32 {}
+public enum Win32 {
+#if ExperimentalWin32HandleOwners
+  public struct FileHandle: ~Copyable {}
+#endif
+  public struct UnsafeFileHandle {}
+}
 
 @available(*, unavailable, message: "Win32 APIs are only available on Windows.")
 public struct Win32Error: Error {}
