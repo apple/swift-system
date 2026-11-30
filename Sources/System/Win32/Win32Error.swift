@@ -38,7 +38,7 @@ public struct Win32Error: RawRepresentable, Error, Sendable, Hashable, Codable {
 
   /// No error.
   ///
-  /// In rare cases, a Win32 function fails but `GetLastError` reports this
+  /// In rare cases, a Win32 function fails while `GetLastError` reports this
   /// code, so a `throws(Win32Error)` API can throw it.
   ///
   /// The corresponding C constant is `ERROR_SUCCESS`.
@@ -360,7 +360,7 @@ public struct Win32Error: RawRepresentable, Error, Sendable, Hashable, Codable {
   }
 
   /// A transfer stopped because a Win32 function succeeded without moving
-  /// any data, such as a `WriteFile` that writes zero bytes.
+  /// any data, such as a `WriteFile` that wrote zero bytes.
   ///
   /// System synthesizes this code, `0xA0535901`, which has no corresponding
   /// C constant. See ``isSynthesized``.
@@ -381,11 +381,9 @@ public struct Win32Error: RawRepresentable, Error, Sendable, Hashable, Codable {
 extension Win32Error: CustomStringConvertible, CustomDebugStringConvertible {
   /// A localized description of the error.
   ///
-  /// The message varies by language, so it's suitable for display or logging
-  /// but not for textual matching. For a locale-independent rendering, use
-  /// ``debugDescription``. If Windows provides no message for the code, this
-  /// property returns ``debugDescription``. For a synthesized code, this
-  /// property returns a fixed English message instead.
+  /// If Windows doesn't provide a message for the error code, this property
+  /// returns ``debugDescription``. For a synthesized code, this property
+  /// returns a fixed English message instead.
   ///
   /// The corresponding C function is `FormatMessageW`.
   @inline(never)
