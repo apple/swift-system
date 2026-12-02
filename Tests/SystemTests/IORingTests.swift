@@ -179,7 +179,7 @@ final class IORingTests: XCTestCase {
         _ = try ring.blockingConsumeCompletion() //read
         _ = try eventFD.read(into: efdBuf)
         _ = try ring.blockingConsumeCompletion() //close
-        let result = String(cString: rawBuffer.assumingMemoryBound(to: CChar.self).baseAddress!)
+        let result = String(decoding: rawBuffer, as: UTF8.self)
         XCTAssertEqual(result, "Hello, World!")
 
         //Part 2: delete that file, then use the ring to write out a new one
@@ -203,7 +203,7 @@ final class IORingTests: XCTestCase {
         let nonRingFD = try FileDescriptor.open(path, .readOnly)
         let bytesRead = try nonRingFD.read(into: rawBuffer)
         XCTAssert(bytesRead == 13)
-        let result2 = String(cString: rawBuffer.assumingMemoryBound(to: CChar.self).baseAddress!)
+        let result2 = String(decoding: rawBuffer, as: UTF8.self)
         XCTAssertEqual(result2, "Hello, World!")
         try cleanUpHelloWorldFile(parent)
         efdBuf.deallocate()
@@ -278,7 +278,7 @@ final class IORingTests: XCTestCase {
         _ = try ring.blockingConsumeCompletion() // read
         _ = try ring.blockingConsumeCompletion() // close
 
-        let result = String(cString: rawBuffer.assumingMemoryBound(to: CChar.self).baseAddress!)
+        let result = String(decoding: rawBuffer, as: UTF8.self)
         XCTAssertEqual(result, "Hello, World!")
 
         try cleanUpHelloWorldFile(parent)
