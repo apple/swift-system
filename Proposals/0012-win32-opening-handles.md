@@ -11,38 +11,23 @@
 #### Revision history
 
 * **v1** Initial version.
+* **v2** Add `Win32.UnsafeDirectoryHandle` and operations for the `Unsafe` handle types.
 
 ## Introduction
 
-This proposal adds opening, duplication, reopening, and inheritance control to `Win32.FileHandle` and `Win32.UnsafeFileHandle` ([SYS-0011](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0011-win32-filehandle.md)), as well as `Win32.DirectoryHandle` and `Win32.UnsafeDirectoryHandle` for directories.
+This proposal adds opening, duplication, reopening, and inheritance control to `Win32.FileHandle` and `Win32.UnsafeFileHandle` ([SYS-0011](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0011-win32-filehandle.md)), as well as new `Win32.DirectoryHandle` and `Win32.UnsafeDirectoryHandle` types for directories.
 
 ## Motivation
 
-`Win32.FileHandle` needs a way to be opened, and mirroring `FileDescriptor` would carry over three of its gaps.
+`Win32.FileHandle` needs a way to be opened, and we should expose `CreateFileW`'s own options so callers can request features like exclusive access, write-through or unbuffered I/O, a security descriptor that grants access to any principal, or metadata-only access.
 
-### Directories can't be opened
+Callers often need a handle to a directory, too. Windows APIs for enumeration, change notification, and per-directory case sensitivity require one, but System can't open a directory on Windows today. `CreateFileW` needs `FILE_FLAG_BACKUP_SEMANTICS` to open a directory, so we should provide a directory handle type that applies that flag automatically.
 
-`CreateFileW` returns a handle to a directory only if it's passed `FILE_FLAG_BACKUP_SEMANTICS`. Without that flag, the call fails. `FileDescriptor.OpenOptions` doesn't support it, and System's `open` adapter never sets the flag.
-
-So `FileDescriptor.open(someDirectory, .readOnly)` succeeds on Linux and Darwin but fails on Windows, and no option a caller can pass changes that. Every Windows API that takes a directory handle, including enumeration, change notification, and per-directory case sensitivity, is unreachable from System today.
-
-### `FileDescriptor.OpenOptions` supports a fraction of `CreateFileW`
-
-System's `open` adapter calls `CreateFileW`, wraps the result with `_open_osfhandle`, and hardcodes `FILE_SHARE_DELETE | FILE_SHARE_READ | FILE_SHARE_WRITE` on every open. That default is correct for making System on Windows behave like POSIX when an open file is deleted or renamed, but it isn't configurable. A caller can't request exclusive access, which on Windows is the main mechanism for mandatory sharing control and has no POSIX `open` equivalent.
-
-The rest of the mapping is similarly narrow. The adapter maps `_O_CREAT`, `_O_EXCL`, and `_O_TRUNC` onto a creation disposition, maps the access mode onto `GENERIC_READ` and `GENERIC_WRITE`, and passes through `_O_NOINHERIT`, `_O_SEQUENTIAL`, `_O_RANDOM`, `_O_TEMPORARY`, and `_O_SHORT_LIVED`. Since `FileDescriptor.OpenOptions` is limited to its `CInt` of `oflag` bits, these options plus `FilePermissions` make up the entire surface, and neither can express:
-
-* Handle flags, such as `FILE_FLAG_WRITE_THROUGH` and `FILE_FLAG_NO_BUFFERING` for durable and unbuffered I/O, and `FILE_FLAG_OPEN_REPARSE_POINT`, which opens a symbolic link or junction itself rather than its target, as `FileDescriptor.OpenOptions.symlink` does on Darwin.
-* A security descriptor that mode bits can't describe. The adapter converts the permissions into access control entries for the current user, the user's primary group, and Everyone, but a caller can't grant access to any other principal, such as the SYSTEM account or the Administrators group. The example in **`Win32.SecurityDescriptor`** grants access to exactly those two.
-* Fine-grained access rights, such as `FILE_READ_ATTRIBUTES`, which opens a file for metadata access only. Those opens can succeed in cases where a read open would be denied.
-
-### Handle lifetime operations have no spelling
-
-`FileDescriptor.OpenOptions.closeOnExec` maps to `_O_NOINHERIT`, so the adapter does set `bInheritHandle` at creation time, but `DuplicateHandle` and `SetHandleInformation` have no true `FileDescriptor` equivalent. There is no way to duplicate a handle with a chosen access mask or inheritability, and no way to make an already-open handle inheritable before spawning a child process.
+Callers may also need to duplicate a handle with a chosen access mask or inheritability, reopen its file with different access or flags, or make an open handle inheritable before spawning a child process. We should provide these operations for file and directory handles.
 
 ## Proposed solution
 
-Give `Win32.FileHandle` and `Win32.UnsafeFileHandle` a `CreateFileW` wrapper whose parameters model Win32's own argument structure rather than POSIX `oflag` bits. Add `Win32.DirectoryHandle` and `Win32.UnsafeDirectoryHandle` for directories, mirroring the two file handle types.
+Give `Win32.FileHandle` and `Win32.UnsafeFileHandle` a `CreateFileW` wrapper whose parameters model the C function's arguments. Add `Win32.DirectoryHandle` and `Win32.UnsafeDirectoryHandle` for directories, mirroring the two file handle types. All four types get duplication, reopening, and inheritance members.
 
 ```swift
 #if os(Windows)
@@ -54,7 +39,7 @@ let dir = try Win32.DirectoryHandle.open("C:\\Users\\me\\Documents")
 let exclusive = try Win32.FileHandle.open(
   path, access: [.genericRead, .genericWrite], shareMode: []
 )
-try exclusive.close() // Handles may be closed explicitly for error handling.
+try exclusive.close()
 
 // Open for metadata only. This succeeds where a read open would be denied.
 let meta = try Win32.FileHandle.open(path, access: .readAttributes)
@@ -69,7 +54,7 @@ try log.handle.close()
 
 ## Detailed design
 
-Wrapper constants and functions introduced here are `@_alwaysEmitIntoClient`. All APIs carry the availability of the System release that introduces them. These APIs only support synchronous handles and reject `FILE_FLAG_OVERLAPPED` on open; see **No `.overlapped`**.
+Wrapper constants and functions introduced here are `@_alwaysEmitIntoClient`. All APIs carry the availability of the System release that introduces them.
 
 ### Opening
 
@@ -78,38 +63,26 @@ extension Win32.FileHandle {
   /// Opens or creates a file, device, or pipe.
   ///
   /// - Parameters:
-  ///   - path: The path to open.
-  ///   - access: The requested access rights. An empty set requests neither
-  ///     read nor write access, which allows for querying metadata where a
-  ///     read open could be denied.
+  ///   - path: The path to open. Paths longer than `MAX_PATH` are supported.
+  ///   - access: The requested access rights. An empty set allows for querying
+  ///     metadata when read access could be denied.
   ///   - shareMode: How the file may be shared with other opens while this
   ///     handle is alive. The default is `[.read, .write, .delete]`, matching
-  ///     POSIX `open` behavior. Pass `[]` for exclusive access, which is what
-  ///     `CreateFileW` does for a `dwShareMode` of 0.
+  ///     POSIX `open` behavior. `[]` means exclusive access.
   ///   - disposition: Whether to create, open, or truncate.
-  ///     ``Win32/CreationDisposition/truncateExisting`` and
-  ///     ``Win32/CreationDisposition/createAlways`` fail with
-  ///     ``Win32Error/userMappedFile`` while a view of the file is mapped.
   ///   - attributes: File attributes to apply when the file is created, or
   ///     when ``Win32/CreationDisposition/createAlways`` overwrites an
-  ///     existing one. Otherwise ignored. The default `[]` requests no
-  ///     attributes, as does ``Win32/FileAttributes/normal`` which is valid
-  ///     only on its own.
-  ///     With ``Win32/CreationDisposition/createAlways``, overwriting a
-  ///     ``Win32/FileAttributes/hidden`` or ``Win32/FileAttributes/system``
-  ///     file fails with ``Win32Error/accessDenied`` unless `attributes`
-  ///     matches those bits.
+  ///     existing file. Otherwise ignored.
   ///   - flags: Caching, semantic, and lifetime flags for this handle.
   ///   - inheritable: Whether child processes created with handle inheritance
   ///     enabled receive a copy of this handle. Applies whether the file is
   ///     created or opened.
   ///   - securityDescriptor: The security descriptor to apply when the file
-  ///     is created. Ignored when an existing file is opened. This descriptor
-  ///     is borrowed, not consumed.
+  ///     is created. Ignored when an existing file is opened.
   ///   - templateFile: A handle whose attributes and extended attributes are
   ///     applied to a newly created file. Must have been opened with
   ///     ``Win32/AccessMask/genericRead`` access. Ignored when an existing
-  ///     file is opened. This handle is borrowed, not consumed.
+  ///     file is opened.
   ///
   /// Throws ``Win32Error/invalidParameter`` if `flags` contains
   /// `FILE_FLAG_OVERLAPPED`, which ``Win32/FileHandle`` does not support, or
@@ -146,11 +119,7 @@ extension Win32.FileHandle {
   /// already existed.
   ///
   /// - Parameters:
-  ///   - overwriteExisting: Whether to overwrite the contents of a file that
-  ///     already exists. `false` corresponds to `OPEN_ALWAYS`, and `true` to
-  ///     `CREATE_ALWAYS`. `CREATE_ALWAYS` also applies `attributes` to an
-  ///     existing file, and fails with ``Win32Error/userMappedFile`` while a
-  ///     view of the file is mapped.
+  ///   - overwriteExisting: Whether to overwrite a file that already exists.
   ///
   /// All other parameters and errors behave as they do on
   /// ``open(_:access:shareMode:disposition:attributes:flags:inheritable:securityDescriptor:templateFile:)``.
@@ -170,19 +139,9 @@ extension Win32.FileHandle {
 }
 ```
 
-Notes on the signature:
+`securityDescriptor` and `templateFile` borrow an optional binding. Passing a non-optional variable fails to compile with a request to add `consume`, which would free the descriptor or close the template handle. See **Future directions** for language features that would remove this wrinkle.
 
-* **`shareMode` defaults to read, write, and delete.** That is not the Windows default, but it matches what callers coming from POSIX expect, what System's existing `open` adapter already hardcodes, and Rust's `std::fs::OpenOptions` default. A communications device such as a serial port requires a `shareMode` of `[]`.
-* **`inheritable` defaults to `false`**, like Rust's `std::fs::File` and unlike `FileDescriptor.open`, whose handles are inherited unless `FileDescriptor.OpenOptions.closeOnExec` is passed.
-* **`disposition` is a single choice, not an option set.** `CREATE_NEW`, `CREATE_ALWAYS`, `OPEN_EXISTING`, `OPEN_ALWAYS`, and `TRUNCATE_EXISTING` are mutually exclusive. `FileDescriptor.OpenOptions` conflates creation and truncation into a bitmask because POSIX `open` does. Win32 does not.
-* **`attributes` and `flags` are separate parameters.** `CreateFileW` takes them OR'd together into a single `dwFlagsAndAttributes`. Attributes are properties of the file, and flags are properties of this handle. The wrapper combines them, but first rejects any `attributes` bit that can't be set at creation, since some attribute values collide with flags.
-* **`inheritable` and `securityDescriptor` replace a raw `SECURITY_ATTRIBUTES` pointer.** The wrapper builds the struct from these two fields plus the boilerplate `nLength` field.
-* **`securityDescriptor` and `templateFile` borrow an optional binding.** Both are `borrowing` parameters of noncopyable optional type, so the borrow only happens when the argument is already typed `Win32.SecurityDescriptor?` or `Win32.FileHandle?`. Passing a non-optional variable fails to compile with a request to add `consume`, which destroys the descriptor or closes the template handle. An inline call result is consumed without a diagnostic since nothing else holds it. See **Future directions** for the language features that would remove this wrinkle.
-* **`openOrCreate` reports file existence in the return type.** With `OPEN_ALWAYS` or `CREATE_ALWAYS`, `CreateFileW` returns a valid handle for an existing file and sets the last error to `ERROR_ALREADY_EXISTS`. We shouldn't throw this error on success, so `openOrCreate` reports it via `OpenOrCreateResult.existed`.
-  - Note: `CreateFileW` sets the last error on every success, to `ERROR_ALREADY_EXISTS` or `ERROR_SUCCESS`, so a stale error is never misread as "already existed".
-  - Note: The `.openAlways` and `.createAlways` dispositions remain reachable through `open`, where they discard `existed`.
-
-`Win32.UnsafeFileHandle` gets the same `open` and `openOrCreate` returning a `Win32.UnsafeFileHandle` or `Win32.UnsafeFileHandle.OpenOrCreateResult`, respectively. Its `templateFile` argument is a copyable `Win32.UnsafeFileHandle?`.
+`Win32.UnsafeFileHandle` gets the same `open` and `openOrCreate` returning a `Win32.UnsafeFileHandle` or `Win32.UnsafeFileHandle.OpenOrCreateResult`, respectively. Its `templateFile` argument is a copyable `Win32.UnsafeFileHandle?`, and its `OpenOrCreateResult` is copyable and `@unsafe`.
 
 ### Opening a directory
 
@@ -190,9 +149,10 @@ Notes on the signature:
 extension Win32 {
   /// An open directory.
   ///
-  /// Opening one applies `FILE_FLAG_BACKUP_SEMANTICS`. This type has no
-  /// read or write surface, because `ReadFile` and `WriteFile` fail on a
-  /// directory handle.
+  /// This type owns its handle. Call ``close()`` to close it and report any
+  /// error. Otherwise, `deinit` closes the handle at the end of its scope and
+  /// discards the error. Both may trap if unsafe code closed the handle or
+  /// marked it `HANDLE_FLAG_PROTECT_FROM_CLOSE`.
   ///
   /// The corresponding C type is `HANDLE`.
   @frozen @safe
@@ -211,20 +171,15 @@ extension Win32 {
 
   /// An open directory.
   ///
-  /// Opening one applies `FILE_FLAG_BACKUP_SEMANTICS`. This type has no
-  /// read or write surface because `ReadFile` and `WriteFile` fail on a
-  /// directory handle.
-  ///
   /// - Warning: If you own the handle, call ``close()`` or ``closeAfter(_:)``
   ///   exactly once to avoid leaking it, and don't use any copy afterward.
   ///   Windows reuses handle values, so a stale copy can name a different
-  ///   object. Prefer ``Win32/DirectoryHandle`` when one value can own the
-  ///   handle.
+  ///   object. Prefer ``Win32/DirectoryHandle`` when its ownership model fits
+  ///   your use case.
   ///
   /// The corresponding C type is `HANDLE`.
   @frozen @unsafe
-  public struct UnsafeDirectoryHandle: RawRepresentable, Hashable,
-                                       @unchecked Sendable {
+  public struct UnsafeDirectoryHandle: RawRepresentable, Hashable, @unchecked Sendable {
     public let rawValue: HANDLE
     public init?(rawValue: HANDLE)
     public func close() throws(Win32Error)
@@ -243,14 +198,22 @@ extension Win32 {
 extension Win32.DirectoryHandle {
   /// Opens a directory.
   ///
-  /// `FILE_FLAG_BACKUP_SEMANTICS` is added to `flags` automatically. Without
-  /// that flag, `CreateFileW` fails on a directory.
+  /// - Parameters:
+  ///   - flags: Caching, semantic, and lifetime flags for this handle. The
+  ///     ``Win32/FileFlags/backupSemantics`` flag is added automatically
+  ///     (without that flag, `CreateFileW` fails on a directory).
+  ///
+  /// All other parameters behave as they do on
+  /// ``Win32/FileHandle/open(_:access:shareMode:disposition:attributes:flags:inheritable:securityDescriptor:templateFile:)``.
   ///
   /// Throws ``Win32Error/invalidParameter`` if `flags` contains
-  /// `FILE_FLAG_OVERLAPPED`, which ``Win32/DirectoryHandle`` does not support.
+  /// `FILE_FLAG_OVERLAPPED`, which ``Win32/DirectoryHandle`` does not support,
+  /// and ``Win32Error/notDirectory`` if `path` names a file that's not a
+  /// directory.
   ///
-  /// Throws ``Win32Error/notDirectory`` if the opened handle is not a
-  /// directory, after closing the handle.
+  /// - Warning: If `flags` contains ``Win32/FileFlags/deleteOnClose`` and
+  ///   `path` names a file that's not a directory, the file is deleted when
+  ///   this method closes the handle and throws ``Win32Error/notDirectory``.
   ///
   /// The corresponding C function is `CreateFileW`.
   public static func open(
@@ -261,66 +224,132 @@ extension Win32.DirectoryHandle {
     inheritable: Bool = false
   ) throws(Win32Error) -> Win32.DirectoryHandle
 }
+
+extension Win32.UnsafeDirectoryHandle {
+  public static func open(
+    _ path: FilePath,
+    access: Win32.AccessMask = .listDirectory,
+    shareMode: Win32.ShareMode = [.read, .write, .delete],
+    flags: Win32.FileFlags = [],
+    inheritable: Bool = false
+  ) throws(Win32Error) -> Win32.UnsafeDirectoryHandle
+}
 ```
 
-Developers may be unaware that `FILE_FLAG_BACKUP_SEMANTICS` is required to open a directory. A separate `Win32.DirectoryHandle` type makes this common use case reachable without that knowledge. The type also removes the read and write surface that `ReadFile` and `WriteFile` reject at runtime.
+`Win32.DirectoryHandle` is behind the same experimental trait as `Win32.FileHandle`.
 
-`Win32.DirectoryHandle` and `Win32.UnsafeDirectoryHandle` have the ownership model and conformances of `Win32.FileHandle` and `Win32.UnsafeFileHandle`, described in [SYS-0011](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0011-win32-filehandle.md). `Win32.DirectoryHandle` is behind the same experimental trait, and `Win32.UnsafeDirectoryHandle` gets the same `open`, returning a `Win32.UnsafeDirectoryHandle`.
-
-`Win32.DirectoryHandle` has no `disposition`, `attributes`, `securityDescriptor`, or `templateFile` parameter. Creating a directory requires `CreateDirectoryW`, not `CreateFileW`, and should be considered in a future proposal.
-
-`FILE_FLAG_BACKUP_SEMANTICS` allows a directory to be opened, but does not require the returned handle to be a directory. `open` verifies the result: after `CreateFileW` succeeds, it calls `GetFileInformationByHandleEx` with `FileStandardInfo`, which needs no access rights, to confirm the object is a directory. If not, it throws `.notDirectory`. Without that check, a regular-file path would yield a `Win32.DirectoryHandle` that fails every directory operation.
-
-### Path handling
-
-`open` will canonicalize `path` similar to how `FileDescriptor.open` does on Windows. `GetFullPathNameW` resolves the path against the current directory, collapses dot segments, and turns device names such as `NUL` into `\\.\NUL`. Then, unless the result starts with `\\.\`, `PathAllocCanonicalize` with `PATHCCH_ALLOW_LONG_PATHS` applies the `\\?\` prefix when the result exceeds `MAX_PATH`.
-
-However, `open` will pass a path that starts with `\\?\` to `CreateFileW` untouched, since that prefix means "pass this path through verbatim". `FileDescriptor` doesn't exempt it, and in testing, `GetFullPathNameW` stripped trailing dots and collapsed `..` even inside a `\\?\` path, so `FileDescriptor.open` opens `\\?\C:\dir\name.` as `name` rather than `name.`.
-
-A failed `PathAllocCanonicalize` reports an `HRESULT`, but `open` throws `Win32Error`, so System will convert the `FACILITY_WIN32` errors internally. A public `HResult` remains future work as described in [SYS-0010](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0010-win32-namespace-and-error.md).
+`Win32.DirectoryHandle` has no `disposition`, `attributes`, `securityDescriptor`, or `templateFile` parameter. Creating a directory requires `CreateDirectoryW`, not `CreateFileW`.
 
 ### Supporting types for `open`
 
-| Type | Wraps | Notable members |
-| --- | --- | --- |
-| `Win32.AccessMask` | `DWORD` `OptionSet` | `.genericRead`, `.genericWrite`, `.readData`, `.listDirectory`, `.readAttributes`, `.delete`, see below |
-| `Win32.ShareMode` | `DWORD` `OptionSet` | `.read`, `.write`, `.delete` |
-| `Win32.CreationDisposition` | `DWORD` `RawRepresentable` | `.createNew`, `.createAlways`, `.openExisting`, `.openAlways`, `.truncateExisting` |
-| `Win32.FileFlags` | `DWORD` `OptionSet` | `.backupSemantics`, `.noBuffering`, `.writeThrough`, `.sequentialScan`, `.randomAccess`, `.deleteOnClose`, `.openReparsePoint`, `.posixSemantics`, `.openNoRecall`, `.sessionAware` |
-| `Win32.FileAttributes` | `DWORD` `OptionSet` | `.normal`, `.readOnly`, `.hidden`, `.system`, `.archive`, `.temporary`, `.offline`, `.encrypted` |
-| `Win32.SecurityDescriptor` | `PSECURITY_DESCRIPTOR` | `init(sddl:)`, see below |
-
-These option-set and raw-value types conform to `Sendable`, `Hashable`, and `Codable`, matching `FileDescriptor.OpenOptions` and `FileDescriptor.SeekOrigin`.
-
-`Win32.FileAttributes` is introduced here because `CreateFileW` requires it. Only the subset above is meaningful at creation time, and `open` and `openOrCreate` reject any other bit. A future proposal covering file information queries should extend this type to the full set of reported values.
-
-#### `Win32.AccessMask`
-
-`Win32.AccessMask` covers the rights `CreateFileW` accepts in `dwDesiredAccess`. The generic rights are `.genericRead`, `.genericWrite`, `.genericExecute`, and `.genericAll`. The standard rights are `.delete`, `.readControl`, `.writeDAC`, `.writeOwner`, and `.synchronize`.
-
-The specific rights occupy the low 16 bits, and Windows gives four of them a second name for directories. Both spellings are vended by `Win32.AccessMask`:
-
-| Value | File spelling | Directory spelling |
-| --- | --- | --- |
-| `0x1` | `.readData` | `.listDirectory` |
-| `0x2` | `.writeData` | `.addFile` |
-| `0x4` | `.appendData` | `.addSubdirectory` |
-| `0x20` | `.execute` | `.traverse` |
-
-Each pair of spellings names one bit, so `mask.contains(.listDirectory)` is true of any mask holding `.readData`; vending both names trades that ambiguity for a faithful mapping of the underlying type. The remaining specific rights have one name each: `.readExtendedAttributes` (`0x8`), `.writeExtendedAttributes` (`0x10`), `.deleteChild` (`0x40`, meaningful only on a directory), `.readAttributes` (`0x80`), and `.writeAttributes` (`0x100`).
-
-`.maximumAllowed` doesn't name a right at all. It asks the system to grant every right the access check finds the caller entitled to, and like the generic rights, it never appears in a mask reported back. `CreateFileW` also adds `.readAttributes` and `.synchronize` to every request, which is why an empty `access` can still query metadata.
-
-#### No `.overlapped`
-
-A `Win32.FileHandle` is always synchronous, as [SYS-0011](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0011-win32-filehandle.md) describes. `Win32.FileFlags` vends `.overlapped` as an unavailable member so the restriction is discoverable:
-
 ```swift
-@available(*, unavailable, message: "Overlapped handles are not supported")
-public static var overlapped: FileFlags { get }
+extension Win32 {
+  @frozen
+  public struct AccessMask: OptionSet, Sendable, Hashable, Codable {
+    public var rawValue: DWORD
+    public init(rawValue: DWORD)
+
+    public static var genericRead: AccessMask { get }
+    public static var genericWrite: AccessMask { get }
+    public static var genericExecute: AccessMask { get }
+    public static var genericAll: AccessMask { get }
+
+    public static var delete: AccessMask { get }
+    public static var readControl: AccessMask { get }
+    public static var writeDAC: AccessMask { get }
+    public static var writeOwner: AccessMask { get }
+    public static var synchronize: AccessMask { get }
+
+    public static var readData: AccessMask { get }
+    public static var listDirectory: AccessMask { get }
+    public static var writeData: AccessMask { get }
+    public static var addFile: AccessMask { get }
+    public static var appendData: AccessMask { get }
+    public static var addSubdirectory: AccessMask { get }
+    public static var createPipeInstance: AccessMask { get }
+    public static var readExtendedAttributes: AccessMask { get }
+    public static var writeExtendedAttributes: AccessMask { get }
+    public static var execute: AccessMask { get }
+    public static var traverse: AccessMask { get }
+    public static var deleteChild: AccessMask { get }
+    public static var readAttributes: AccessMask { get }
+    public static var writeAttributes: AccessMask { get }
+
+    public static var maximumAllowed: AccessMask { get }
+  }
+}
 ```
 
-`Win32.FileFlags(rawValue:)` can still carry the bit, so every entry point that takes `flags` rejects it with `.invalidParameter` before calling Win32. Rejecting `attributes` bits that can't be set at creation also keeps `0x40000000` in `attributes` from reaching `CreateFileW` as the same flag.
+Some `Win32.AccessMask` members share the same bit value. For instance, `.readData` and `.listDirectory` are different spellings for a file and directory, and both have value `0x1`. Callers should keep this in mind when performing checks like `mask.contains(.listDirectory)`.
+
+```swift
+extension Win32 {
+  @frozen
+  public struct ShareMode: OptionSet, Sendable, Hashable, Codable {
+    public var rawValue: DWORD
+    public init(rawValue: DWORD)
+
+    public static var read: ShareMode { get }
+    public static var write: ShareMode { get }
+    public static var delete: ShareMode { get }
+  }
+
+  @frozen
+  public struct CreationDisposition: RawRepresentable, Sendable, Hashable, Codable {
+    public var rawValue: DWORD
+    public init(rawValue: DWORD)
+
+    public static var createNew: CreationDisposition { get }
+    public static var createAlways: CreationDisposition { get }
+    public static var openExisting: CreationDisposition { get }
+    public static var openAlways: CreationDisposition { get }
+    public static var truncateExisting: CreationDisposition { get }
+  }
+
+  @frozen
+  public struct FileAttributes: OptionSet, Sendable, Hashable, Codable {
+    public var rawValue: DWORD
+    public init(rawValue: DWORD)
+
+    public static var normal: FileAttributes { get }
+    public static var readOnly: FileAttributes { get }
+    public static var hidden: FileAttributes { get }
+    public static var system: FileAttributes { get }
+    public static var archive: FileAttributes { get }
+    public static var temporary: FileAttributes { get }
+    public static var offline: FileAttributes { get }
+    public static var encrypted: FileAttributes { get }
+  }
+}
+```
+
+Only the subset of `Win32.FileAttributes` above is meaningful at creation time. A future proposal covering file information queries should extend this type to the full set of reported values.
+
+```swift
+extension Win32 {
+  @frozen
+  public struct FileFlags: OptionSet, Sendable, Hashable, Codable {
+    public var rawValue: DWORD
+    public init(rawValue: DWORD)
+
+    public static var backupSemantics: FileFlags { get }
+    public static var noBuffering: FileFlags { get }
+    public static var writeThrough: FileFlags { get }
+    public static var sequentialScan: FileFlags { get }
+    public static var randomAccess: FileFlags { get }
+    public static var deleteOnClose: FileFlags { get }
+    public static var openReparsePoint: FileFlags { get }
+    public static var posixSemantics: FileFlags { get }
+    public static var openNoRecall: FileFlags { get }
+    public static var sessionAware: FileFlags { get }
+
+    @available(*, unavailable, message: "Overlapped handles are not supported")
+    public static var overlapped: FileFlags { get }
+  }
+}
+```
+
+The handle types are always synchronous, so `Win32.FileFlags` vends `.overlapped` as an unavailable member to make the restriction more discoverable. `Win32.FileFlags(rawValue:)` can still carry the bit, so every entry point that takes `flags` rejects it with `.invalidParameter` before calling Win32.
 
 #### `Win32.SecurityDescriptor`
 
@@ -359,16 +388,15 @@ extension Win32 {
 }
 ```
 
-`Win32.SecurityDescriptor` mirrors the handle types: owning, noncopyable, and `Sendable`. Unlike the handle owners, it isn't behind the experimental trait because its `deinit` only frees memory. Win32 functions return descriptors in `LocalAlloc` memory that no Swift value owns, so a borrowing wrapper isn't feasible. Without a safe constructor, every use of `securityDescriptor:` would require `@unsafe` adoption, so this proposal provides SDDL parsing to start:
+Unlike the handle owners, `Win32.SecurityDescriptor` is not behind the experimental trait because its `deinit` only frees memory. Security descriptors can be created via SDDL parsing:
 
 ```swift
+// `sd` is optional so that `open` can borrow it.
 let sd: Win32.SecurityDescriptor? = try .init(sddl: "D:P(A;;GA;;;SY)(A;;GA;;;BA)")
 let file = try Win32.FileHandle.open(
   path, access: .genericWrite, disposition: .createNew, securityDescriptor: sd
 )
 ```
-
-Descriptors from elsewhere, such as `GetSecurityInfo`, can arrive through `init?(unsafelyAdopting:)`, and the typed APIs in **Future directions** can extend the type without changing `open`'s signature.
 
 ### Duplication, reopening, and inheritance
 
@@ -382,22 +410,18 @@ extension Win32.FileHandle {
   ///   - inheritable: Whether child processes created with handle inheritance
   ///     enabled receive a copy of the duplicate.
   ///
-  /// - Returns: A new owned handle. The caller must close it.
-  ///
   /// The corresponding C function is `DuplicateHandle`.
   public func duplicate(
     access: Win32.AccessMask? = nil,
     inheritable: Bool = false
   ) throws(Win32Error) -> Win32.FileHandle
 
-  /// Re-opens this handle's file as a new file object, with its own file
+  /// Reopens this handle's file as a new file object, with its own file
   /// pointer, access rights, share mode, and flags.
   ///
   /// Unlike ``open(_:access:shareMode:disposition:attributes:flags:inheritable:securityDescriptor:templateFile:)``,
   /// this doesn't resolve a path, so it reaches the same file even if that
-  /// file was renamed or its path now names a different file. Unlike
-  /// ``duplicate(access:inheritable:)``, the result doesn't share this
-  /// handle's file pointer.
+  /// file was renamed or its path now points somewhere else.
   ///
   /// Like any open, the request must be compatible with the share modes of
   /// the file's other open handles, including this one.
@@ -415,18 +439,20 @@ extension Win32.FileHandle {
   /// Whether child processes created with handle inheritance enabled receive
   /// a copy of this handle.
   ///
-  /// The corresponding C functions are `GetHandleInformation` and
-  /// `SetHandleInformation` with `HANDLE_FLAG_INHERIT`.
+  /// The corresponding C function is `GetHandleInformation` with
+  /// `HANDLE_FLAG_INHERIT`.
   public func isInheritable() throws(Win32Error) -> Bool
+
+  /// Sets whether child processes created with handle inheritance enabled
+  /// receive a copy of this handle.
+  ///
+  /// The corresponding C function is `SetHandleInformation` with
+  /// `HANDLE_FLAG_INHERIT`.
   public func setInheritable(_ value: Bool) throws(Win32Error)
 }
 ```
 
-`Win32.DirectoryHandle` gets the same four members. Its `duplicate` and `reopen` return a `Win32.DirectoryHandle`, and its `reopen` adds `FILE_FLAG_BACKUP_SEMANTICS`. `Win32.UnsafeFileHandle` and `Win32.UnsafeDirectoryHandle` get them too, and their `duplicate` and `reopen` return their own type.
-
-`duplicate(access:inheritable:)` covers the common same-process case and mirrors `FileDescriptor.duplicate(as:retryOnInterrupt:)`. A `nil` `access` passes `DUPLICATE_SAME_ACCESS`. Duplicating into another process requires a target process handle and is out of scope for this proposal.
-
-`reopen(access:shareMode:flags:)` is the path-free way to get an independent file pointer, a narrower access mask, or different flags, such as `.noBuffering`, for a file already open. `ReOpenFile` takes no attributes, since those only apply when a file is created.
+`Win32.UnsafeFileHandle`, `Win32.DirectoryHandle`, and `Win32.UnsafeDirectoryHandle` get the same four members. Their `duplicate` and `reopen` return their own type, and the directory handles' `reopen` adds `FILE_FLAG_BACKUP_SEMANTICS`.
 
 ## Source compatibility
 
@@ -438,17 +464,16 @@ This proposal is additive and ABI-compatible with existing code.
 
 ## Implications on adoption
 
-Everything here sits behind `#if os(Windows)`, so cross-platform callers must guard their uses. `Win32.DirectoryHandle` and everything declared on `Win32.FileHandle` also require the experimental trait from [SYS-0011](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0011-win32-filehandle.md).
+Everything here sits behind `#if os(Windows)`, so cross-platform callers must guard their uses.
 
 ## Future directions
 
 [SYS-0010](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0010-win32-namespace-and-error.md) lists the rest of this series and the stages that could follow it.
 
-* **Directory operations.** `Win32.DirectoryHandle` is the entry point for enumeration with `FileIdBothDirectoryInfo`, change notification with `ReadDirectoryChangesW`, and per-directory case sensitivity. Creation with `CreateDirectoryW` belongs there too.
-* **Named pipes.** `Win32.FileHandle.open` connects to an existing pipe today, but creating one requires `CreateNamedPipeW` and its pipe mode, instance count, and timeout parameters, or `CreatePipe` for an anonymous pair. `Win32.AccessMask` withholds `FILE_CREATE_PIPE_INSTANCE`, a third spelling of `0x4`, until then. A named-pipe API should also let a client choose an impersonation level, since `open` can set one only through raw `SECURITY_SQOS_PRESENT` and level bits in `Win32.FileFlags`, which share values with flags such as `.openNoRecall`.
-* **Security descriptors.** `Win32.SecurityDescriptor` initially covers only SDDL parsing and could be extended: reading a descriptor with `GetSecurityInfo`, applying one with `SetSecurityInfo`, rendering one to SDDL with `ConvertSecurityDescriptorToStringSecurityDescriptorW`, and typed ACL and SID APIs. All of these allocate with `LocalAlloc`, so they fit the existing `deinit`; an API that frees another way, such as `CreatePrivateObjectSecurity`, would need a different type.
-* **A cross-platform `FileInfo`.** [SYS-0006](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0006-system-stat.md) future directions describe an ergonomic metadata abstraction over `Stat` and the Windows types, and this series builds the underlying Windows types.
-* **Borrowing `securityDescriptor` and `templateFile` without an annotation.** `Ref<Win32.SecurityDescriptor>?` and `Ref<Win32.FileHandle>?` ([SE-0519](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0519-ref-mutableref-types.md)) would let callers pass a non-optional value directly, as in `templateFile: Ref(template)`. `Ref` is available in Swift 6.4, but adopting it requires raising System's minimum toolchain, and its lifetime checking is still maturing.
+* **Directory operations.** `Win32.DirectoryHandle` would be the entry point for enumeration, change notification, and per-directory case sensitivity. `CreateDirectoryW` could also belong on the type.
+* **Named pipes.** `Win32.FileHandle.open` connects to an existing pipe today, but creating one requires `CreateNamedPipeW` or `CreatePipe`. A named-pipe API should also let a client choose an impersonation level, since by default a pipe server can impersonate any client that `open` connects.
+* **Security descriptors.** `Win32.SecurityDescriptor` initially covers only SDDL parsing and could be extended: reading a descriptor with `GetSecurityInfo`, applying one with `SetSecurityInfo`, rendering one to SDDL with `ConvertSecurityDescriptorToStringSecurityDescriptorW`, and typed ACL and SID APIs.
+* **Borrowing `securityDescriptor` and `templateFile` without an annotation.** `Ref<Win32.SecurityDescriptor>?` and `Ref<Win32.FileHandle>?` ([SE-0519](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0519-ref-mutableref-types.md)) would let callers pass a non-optional value directly like `templateFile: Ref(template)`. `Ref` is available in Swift 6.4, but adopting it requires raising System's minimum toolchain, and its lifetime checking is still maturing.
 
 ## Alternatives considered
 
@@ -463,19 +488,19 @@ Rejected because:
 
 ### Enable `FileDescriptor.OpenOptions.directory` on Windows
 
-Lifting the `#if !os(Windows)` on `FileDescriptor.OpenOptions.directory` is implementable: set `FILE_FLAG_BACKUP_SEMANTICS`, then fail with `ENOTDIR` if the resulting handle lacks `FILE_ATTRIBUTE_DIRECTORY`. Setting the flag on every open would fix portability more broadly.
+Lift the `#if !os(Windows)` restriction on `FileDescriptor.OpenOptions.directory` and have it map to `FILE_FLAG_BACKUP_SEMANTICS`, then fail with `ENOTDIR` if the resulting handle lacks `FILE_ATTRIBUTE_DIRECTORY`. Setting the flag on every open could also fix portability more broadly.
 
 Rejected because:
 
-* The POSIX and Windows semantics are inverted. `O_DIRECTORY` restricts an open that POSIX already allows, while `FILE_FLAG_BACKUP_SEMANTICS` allows one `CreateFileW` would otherwise refuse. So `FileDescriptor.OpenOptions.directory` would be required to open a directory on Windows but optional on POSIX, and `FileDescriptor.open(someDirectory, .readOnly)` would still fail on Windows.
+* The POSIX and Windows semantics are inverted. `O_DIRECTORY` restricts an open that POSIX already allows, while `FILE_FLAG_BACKUP_SEMANTICS` allows one `CreateFileW` would otherwise reject. So `FileDescriptor.OpenOptions.directory` would be required to open a directory on Windows but optional on POSIX, and `FileDescriptor.open(someDirectory, .readOnly)` would still fail on Windows.
 * Setting the flag on every open would override file security checks for a process that has enabled `SE_BACKUP_NAME` or `SE_RESTORE_NAME`.
 * The useful directory operations on Windows require a `HANDLE` anyway.
 
 ### One handle type with a `.backupSemantics` flag
 
-Keep a single `Win32.FileHandle` and let callers pass `flags: .backupSemantics` to open a directory. One fewer type, and perfectly faithful to `CreateFileW`.
+Keep a single `Win32.FileHandle` and let callers pass `flags: .backupSemantics` to open a directory. It's one fewer type, and perfectly faithful to `CreateFileW`.
 
-Rejected for the reasons in **Opening a directory**:
+Rejected because:
 
 * A separate type makes the directory use-case reachable without knowing about the flag.
 * `Win32.FileHandle` would have a read and write surface that fails at runtime on a directory handle.
@@ -486,14 +511,15 @@ Windows `HANDLE` is polymorphic across object types, so a `~Copyable` protocol w
 
 Rejected for now because:
 
-* It would deduplicate five members across two types at the cost of a public protocol.
-* The lifetime operations may not lift cleanly to a third kind anyway, since a search handle from `FindFirstFileW` closes with `FindClose` rather than `CloseHandle`. A protocol can be added later if needed.
+* It would deduplicate a few members at the cost of a public protocol.
+* The lifetime operations may not lift cleanly to a third kind anyway. For instance, a search handle from `FindFirstFileW` closes with `FindClose` rather than `CloseHandle`.
+* A protocol can be added later if needed.
 
 ### Return a result struct from a single `open`
 
 `open` would return `Win32.FileHandle.OpenOrCreateResult` for every disposition, and `openOrCreate` would not exist, de-duplicating the parameter list and doc comment across two declarations.
 
-Rejected because it makes every caller go through `.handle`, when only the minority that passes the `.openAlways` or `.createAlways` disposition cares whether the file existed.
+Rejected because it makes every caller go through `.handle` when only the few that pass `.openAlways` or `.createAlways` dispositions actually care whether the file existed.
 
 ## Appendix
 
@@ -520,5 +546,3 @@ Rejected because it makes every caller go through `.handle`, when only the minor
 | `Win32.FileFlags` and `Win32.FileAttributes` | `dwFlagsAndAttributes` |
 | `inheritable:` and `securityDescriptor:` | `lpSecurityAttributes` (`SECURITY_ATTRIBUTES`) |
 | `templateFile:` | `hTemplateFile` |
-
-Testing was performed on an ARM64 Windows 11 VM (build 22631), with every file on a local NTFS volume. All results were reproduced on an x64 Windows 11 PC (build 26200).
