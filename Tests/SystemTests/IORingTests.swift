@@ -759,6 +759,15 @@ final class IORingTests: XCTestCase {
         // Don't let the deferred close race the delayed write.
         writerDone.wait()
     }
+
+    func testNopKeepsContext() throws {
+        try XCTSkipIf(!uringEnabled, failureMessage)
+        var ring = try IORing(queueDepth: 4)
+        XCTAssertTrue(try ring.submit(linkedRequests: .nop(context: 42)))
+        let completion = try ring.blockingConsumeCompletion(timeout: .seconds(1))
+        XCTAssertEqual(completion.result, 0)
+        XCTAssertEqual(completion.context, 42)
+    }
 }
 #endif // os(Linux)
 #endif // compiler(>=6.2) && $Lifetimes
