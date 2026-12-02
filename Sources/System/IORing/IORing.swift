@@ -542,7 +542,9 @@ public struct IORing: ~Copyable {
                     _ = try _ioUringEnter2(
                         ringDescriptor: ringDescriptor,
                         toSubmit: 0,
-                        minComplete: minimumCount,
+                        // `count` completions were already consumed above, and the
+                        // kernel only counts the ones still in the ring.
+                        minComplete: minimumCount - UInt32(count),
                         flags: flags,
                         args: extraArgs,
                         argsSize: sz
