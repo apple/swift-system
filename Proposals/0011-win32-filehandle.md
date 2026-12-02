@@ -171,7 +171,7 @@ extension Win32 {
 
 The handle operations in later proposals are declared on both types.
 
-After its handle closes, a stale copy can close or do I/O on whatever handle reuses the value, including one held by `Win32.FileHandle`. If Windows reuses the value for an overlapped handle, the synchronous I/O in [SYS-0014](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0014-win32-file-io.md) is memory-unsafe. The type is therefore `@unsafe`, just like calling Win32 with a `HANDLE` directly. Its `close()` does not trap on `.invalidHandle` since a copyable type can't rule out a double close.
+`Win32.UnsafeFileHandle` is memory-unsafe because if you mishandle its lifetime, you could be using a copy (or a safe `Win32.FileHandle`) that now points to an overlapped handle. That then makes all of the read and write operations in [SYS-0014](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0014-win32-file-io.md) memory-unsafe since they can return while the kernel is still accessing the buffer. The type is therefore `@unsafe`, just like calling Win32 with a `HANDLE` directly. Its `close()` does not trap on `.invalidHandle` since a copyable type can't rule out a double close.
 
 #### Two invalid sentinels
 
