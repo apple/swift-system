@@ -604,6 +604,102 @@ final class IORingTests: XCTestCase {
         }
     }
 
+    // Collects completions until `count` have arrived or a second passes.
+    func collectCompletions(_ ring: borrowing IORing, count: Int) -> [UInt64: Int32] {
+        var results: [UInt64: Int32] = [:]
+        for _ in 0..<1000 where results.count < count {
+            while let completion = ring.tryConsumeCompletion() {
+                results[completion.context] = completion.result
+            }
+            if results.count < count { usleep(1000) }
+        }
+        return results
+    }
+
+    func testCancelAllWithoutKeyCancelsEveryRequest() throws {
+        try XCTSkipIf(!uringEnabled, failureMessage)
+        var ring = try IORing(queueDepth: 8)
+        let (readFD, writeFD) = try FileDescriptor.pipe()
+        defer {
+            try? readFD.close()
+            try? writeFD.close()
+        }
+        // Two polls that stay pending: nothing is written to the pipe.
+        XCTAssertTrue(ring.prepare(request: .pollAdd(readFD, events: .readable, context: 1)))
+        XCTAssertTrue(ring.prepare(request: .pollAdd(readFD, events: .readable, context: 2)))
+        try ring.submitPreparedRequests()
+        if let early = ring.tryConsumeCompletion() {
+            XCTFail("unexpected early completion, context \(early.context)")
+        }
+
+        XCTAssertTrue(try ring.submit(linkedRequests: .cancel(.all)))
+        // The cancel request posts its own completion with context 0.
+        let results = collectCompletions(ring, count: 3)
+        XCTAssertEqual(results[1], -ECANCELED, "all completions: \(results)")
+        XCTAssertEqual(results[2], -ECANCELED, "all completions: \(results)")
+        // The cancel's result is the number canceled.
+        XCTAssertGreaterThanOrEqual(results[0] ?? 0, 2, "all completions: \(results)")
+    }
+
+    // Without a key, IORING_ASYNC_CANCEL_ANY cancels every pending request, so
+    // `.first` behaves like `.all`. This pins that behaviour.
+    func testCancelFirstWithoutKeyCancelsEveryRequest() throws {
+        try XCTSkipIf(!uringEnabled, failureMessage)
+        var ring = try IORing(queueDepth: 8)
+        let (readFD, writeFD) = try FileDescriptor.pipe()
+        defer {
+            try? readFD.close()
+            try? writeFD.close()
+        }
+        XCTAssertTrue(ring.prepare(request: .pollAdd(readFD, events: .readable, context: 1)))
+        XCTAssertTrue(ring.prepare(request: .pollAdd(readFD, events: .readable, context: 2)))
+        try ring.submitPreparedRequests()
+
+        XCTAssertTrue(try ring.submit(linkedRequests: .cancel(.first)))
+        let results = collectCompletions(ring, count: 3)
+        XCTAssertEqual(results[1], -ECANCELED, "all completions: \(results)")
+        XCTAssertEqual(results[2], -ECANCELED, "all completions: \(results)")
+        XCTAssertGreaterThanOrEqual(results[0] ?? 0, 2, "all completions: \(results)")
+    }
+
+    func testCancelByRegisteredFileSlot() throws {
+        try XCTSkipIf(!uringEnabled, failureMessage)
+        var ring = try IORing(queueDepth: 8)
+        let slots = try ring.registerFileSlots(count: 1)
+
+        let dir = "/tmp/IORingCancelSlot-\(getpid())"
+        mkdir(dir, 0o700)
+        defer { rmdir(dir) }
+        let fifo = FilePath(dir).appending("fifo")
+        XCTAssertEqual(mkfifo(fifo.string, 0o600), 0)
+        defer { unlink(fifo.string) }
+        let dirFD = try FileDescriptor.open(FilePath(dir), .readOnly)
+        defer { try? dirFD.close() }
+
+        // A FIFO opened read-write never blocks the open, and a read from it
+        // stays pending until someone writes.
+        XCTAssertTrue(try ring.submit(linkedRequests:
+            .open(fifo, in: dirFD, into: slots[0], mode: .readWrite, context: 1)))
+        let opened = try ring.blockingConsumeCompletion(timeout: .seconds(1))
+        XCTAssertEqual(opened.context, 1)
+        XCTAssertEqual(opened.result, 0)
+
+        let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: 1, alignment: 1)
+        defer { buffer.deallocate() }
+        XCTAssertTrue(try ring.submit(linkedRequests: .read(slots[0], into: buffer, context: 7)))
+        if let early = ring.tryConsumeCompletion() {
+            XCTFail("unexpected early completion, context \(early.context)")
+        }
+
+        XCTAssertTrue(try ring.submit(linkedRequests: .cancel(.first, matching: slots[0])))
+        let results = collectCompletions(ring, count: 2)
+        XCTAssertEqual(results[0], 0, "cancel should find the read; all completions: \(results)")
+        XCTAssertEqual(results[7], -ECANCELED, "all completions: \(results)")
+
+        // Close the slot. A read that is still pending ends when the ring is torn down.
+        _ = try? ring.submit(linkedRequests: .close(slots[0], context: 9))
+    }
+
     func testPollHangup() throws {
         try XCTSkipIf(!uringEnabled, failureMessage)
         var ring = try IORing(queueDepth: 8)

@@ -577,18 +577,23 @@ extension IORing.Request {
     ) -> IORing.Request {
         switch matchAll {
             case .all:
-                .init(core: .cancelFDSlot(flags: SWIFT_IORING_ASYNC_CANCEL_ALL | SWIFT_IORING_ASYNC_CANCEL_FD_FIXED, target: matching))
+                .init(core: .cancelFDSlot(flags: SWIFT_IORING_ASYNC_CANCEL_ALL | SWIFT_IORING_ASYNC_CANCEL_FD | SWIFT_IORING_ASYNC_CANCEL_FD_FIXED, target: matching))
             case .first:
-                .init(core: .cancelFDSlot(flags: SWIFT_IORING_ASYNC_CANCEL_FD_FIXED, target: matching))
+                .init(core: .cancelFDSlot(flags: SWIFT_IORING_ASYNC_CANCEL_FD | SWIFT_IORING_ASYNC_CANCEL_FD_FIXED, target: matching))
         }
     }
 
+    /// Cancels pending requests regardless of their context or file.
+    ///
+    /// Without a key to match on, the kernel cancels every pending request for
+    /// both `.all` and `.first`, and the cancel's own completion reports how
+    /// many it canceled.
     @inlinable public static func cancel(
     	_ matchAll: CancellationMatch,
     ) -> IORing.Request {
         switch matchAll {
             case .all:
-                .init(core: .cancel(flags: SWIFT_IORING_ASYNC_CANCEL_ALL))
+                .init(core: .cancel(flags: SWIFT_IORING_ASYNC_CANCEL_ALL | SWIFT_IORING_ASYNC_CANCEL_ANY))
             case .first:
                 .init(core: .cancel(flags: SWIFT_IORING_ASYNC_CANCEL_ANY))
         }
