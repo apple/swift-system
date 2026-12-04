@@ -171,12 +171,12 @@ public struct Win32Error: RawRepresentable, Error, Sendable, Hashable, Codable {
 
   /// The pipe's write end has closed, so there's nothing more to read.
   ///
-  /// Despite its name, this is not the analog of ``Errno/brokenPipe``.
-  /// A write to a pipe whose read end has closed reports ``noData``.
+  /// Despite its C name, this is not the analog of ``Errno/brokenPipe``.
+  /// A write to a pipe whose read end has closed reports ``noDataAvailable``.
   ///
   /// The corresponding C constant is `ERROR_BROKEN_PIPE`.
   @_alwaysEmitIntoClient
-  public static var brokenPipe: Win32Error {
+  public static var pipeEnded: Win32Error {
     Win32Error(DWORD(WinSDK.ERROR_BROKEN_PIPE))
   }
 
@@ -186,7 +186,7 @@ public struct Win32Error: RawRepresentable, Error, Sendable, Hashable, Codable {
   ///
   /// The corresponding C constant is `ERROR_NOT_SUPPORTED`.
   @_alwaysEmitIntoClient
-  public static var notSupported: Win32Error {
+  public static var operationNotSupported: Win32Error {
     Win32Error(DWORD(WinSDK.ERROR_NOT_SUPPORTED))
   }
 
@@ -197,7 +197,7 @@ public struct Win32Error: RawRepresentable, Error, Sendable, Hashable, Codable {
   ///
   /// The corresponding C constant is `ERROR_FILE_EXISTS`.
   @_alwaysEmitIntoClient
-  public static var fileExists: Win32Error {
+  public static var fileAlreadyExists: Win32Error {
     Win32Error(DWORD(WinSDK.ERROR_FILE_EXISTS))
   }
 
@@ -257,7 +257,7 @@ public struct Win32Error: RawRepresentable, Error, Sendable, Hashable, Codable {
   ///
   /// The corresponding C constant is `ERROR_FILE_TOO_LARGE`.
   @_alwaysEmitIntoClient
-  public static var fileTooLarge: Win32Error {
+  public static var fileSizeLimitExceeded: Win32Error {
     Win32Error(DWORD(WinSDK.ERROR_FILE_TOO_LARGE))
   }
 
@@ -286,7 +286,7 @@ public struct Win32Error: RawRepresentable, Error, Sendable, Hashable, Codable {
   ///
   /// The corresponding C constant is `ERROR_NO_DATA`.
   @_alwaysEmitIntoClient
-  public static var noData: Win32Error {
+  public static var noDataAvailable: Win32Error {
     Win32Error(DWORD(WinSDK.ERROR_NO_DATA))
   }
 
@@ -316,7 +316,7 @@ public struct Win32Error: RawRepresentable, Error, Sendable, Hashable, Codable {
   ///
   /// The corresponding C constant is `ERROR_DIRECTORY`.
   @_alwaysEmitIntoClient
-  public static var notDirectory: Win32Error {
+  public static var notADirectory: Win32Error {
     Win32Error(DWORD(WinSDK.ERROR_DIRECTORY))
   }
 
@@ -444,21 +444,21 @@ extension Win32Error {
     case Win32Error.notLocked.rawValue: "ERROR_NOT_LOCKED"
     case Win32Error.negativeSeek.rawValue: "ERROR_NEGATIVE_SEEK"
     case Win32Error.endOfFile.rawValue: "ERROR_HANDLE_EOF"
-    case Win32Error.brokenPipe.rawValue: "ERROR_BROKEN_PIPE"
-    case Win32Error.notSupported.rawValue: "ERROR_NOT_SUPPORTED"
-    case Win32Error.fileExists.rawValue: "ERROR_FILE_EXISTS"
+    case Win32Error.pipeEnded.rawValue: "ERROR_BROKEN_PIPE"
+    case Win32Error.operationNotSupported.rawValue: "ERROR_NOT_SUPPORTED"
+    case Win32Error.fileAlreadyExists.rawValue: "ERROR_FILE_EXISTS"
     case Win32Error.invalidParameter.rawValue: "ERROR_INVALID_PARAMETER"
     case Win32Error.insufficientBuffer.rawValue: "ERROR_INSUFFICIENT_BUFFER"
     case Win32Error.invalidName.rawValue: "ERROR_INVALID_NAME"
     case Win32Error.badPathName.rawValue: "ERROR_BAD_PATHNAME"
     case Win32Error.alreadyExists.rawValue: "ERROR_ALREADY_EXISTS"
-    case Win32Error.fileTooLarge.rawValue: "ERROR_FILE_TOO_LARGE"
+    case Win32Error.fileSizeLimitExceeded.rawValue: "ERROR_FILE_TOO_LARGE"
     case Win32Error.diskFull.rawValue: "ERROR_DISK_FULL"
     case Win32Error.pipeBusy.rawValue: "ERROR_PIPE_BUSY"
-    case Win32Error.noData.rawValue: "ERROR_NO_DATA"
+    case Win32Error.noDataAvailable.rawValue: "ERROR_NO_DATA"
     case Win32Error.pipeNotConnected.rawValue: "ERROR_PIPE_NOT_CONNECTED"
     case Win32Error.moreData.rawValue: "ERROR_MORE_DATA"
-    case Win32Error.notDirectory.rawValue: "ERROR_DIRECTORY"
+    case Win32Error.notADirectory.rawValue: "ERROR_DIRECTORY"
     case Win32Error.operationAborted.rawValue: "ERROR_OPERATION_ABORTED"
     case Win32Error.ioPending.rawValue: "ERROR_IO_PENDING"
     case Win32Error.userMappedFile.rawValue: "ERROR_USER_MAPPED_FILE"
@@ -482,12 +482,19 @@ extension Win32Error {
 }
 
 @available(System 199, *)
-extension Win32Error {
+@usableFromInline
+internal protocol _Win32ErrorCode: Error, Equatable {}
+
+@available(System 199, *)
+extension _Win32ErrorCode {
   @_alwaysEmitIntoClient
-  public static func ~= (_ lhs: Win32Error, _ rhs: Error) -> Bool {
-    guard let value = rhs as? Win32Error else { return false }
-    return lhs == value
+  public static func ~= (match: Self, error: any Error) -> Bool {
+    guard let value = error as? Self else { return false }
+    return match == value
   }
 }
+
+@available(System 199, *)
+extension Win32Error: _Win32ErrorCode {}
 
 #endif

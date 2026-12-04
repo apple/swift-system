@@ -38,10 +38,10 @@ private struct Win32ErrorTests {
       (.sharingViolation, 32, "ERROR_SHARING_VIOLATION"),
       (.lockViolation, 33, "ERROR_LOCK_VIOLATION"),
       (.endOfFile, 38, "ERROR_HANDLE_EOF"),
-      (.notSupported, 50, "ERROR_NOT_SUPPORTED"),
-      (.fileExists, 80, "ERROR_FILE_EXISTS"),
+      (.operationNotSupported, 50, "ERROR_NOT_SUPPORTED"),
+      (.fileAlreadyExists, 80, "ERROR_FILE_EXISTS"),
       (.invalidParameter, 87, "ERROR_INVALID_PARAMETER"),
-      (.brokenPipe, 109, "ERROR_BROKEN_PIPE"),
+      (.pipeEnded, 109, "ERROR_BROKEN_PIPE"),
       (.diskFull, 112, "ERROR_DISK_FULL"),
       (.insufficientBuffer, 122, "ERROR_INSUFFICIENT_BUFFER"),
       (.invalidName, 123, "ERROR_INVALID_NAME"),
@@ -49,12 +49,12 @@ private struct Win32ErrorTests {
       (.notLocked, 158, "ERROR_NOT_LOCKED"),
       (.badPathName, 161, "ERROR_BAD_PATHNAME"),
       (.alreadyExists, 183, "ERROR_ALREADY_EXISTS"),
-      (.fileTooLarge, 223, "ERROR_FILE_TOO_LARGE"),
+      (.fileSizeLimitExceeded, 223, "ERROR_FILE_TOO_LARGE"),
       (.pipeBusy, 231, "ERROR_PIPE_BUSY"),
-      (.noData, 232, "ERROR_NO_DATA"),
+      (.noDataAvailable, 232, "ERROR_NO_DATA"),
       (.pipeNotConnected, 233, "ERROR_PIPE_NOT_CONNECTED"),
       (.moreData, 234, "ERROR_MORE_DATA"),
-      (.notDirectory, 267, "ERROR_DIRECTORY"),
+      (.notADirectory, 267, "ERROR_DIRECTORY"),
       (.operationAborted, 995, "ERROR_OPERATION_ABORTED"),
       (.ioPending, 997, "ERROR_IO_PENDING"),
       (.userMappedFile, 1224, "ERROR_USER_MAPPED_FILE"),
@@ -99,8 +99,10 @@ private struct Win32ErrorTests {
 
   @available(System 199, *)
   @Test func patternMatching() {
+    // An untyped catch needs `~=`; `Equatable` alone can't match `any Error`.
+    func fail() throws { throw Win32Error.sharingViolation }
     do {
-      throw Win32Error.sharingViolation
+      try fail()
     } catch Win32Error.accessDenied {
       Issue.record("Matched the wrong code")
     } catch Win32Error.sharingViolation {
@@ -110,6 +112,16 @@ private struct Win32ErrorTests {
     }
 
     #expect(!(Win32Error.accessDenied ~= Errno.permissionDenied))
+
+    // `Win32Error`'s `~=` doesn't capture another type's shorthand patterns.
+    struct OtherError: Error, Equatable {
+      var code: Int
+      static var accessDenied: OtherError { OtherError(code: 1) }
+    }
+    switch OtherError.accessDenied {
+    case .accessDenied: break
+    default: Issue.record("Shorthand matched the wrong type's member")
+    }
   }
 
   @available(System 199, *)
@@ -119,12 +131,12 @@ private struct Win32ErrorTests {
     // Codes 19 through 36 all become EACCES.
     #expect(Errno(approximating: .sharingViolation) == .permissionDenied)
     #expect(Errno(approximating: .lockViolation) == .permissionDenied)
-    #expect(Errno(approximating: .brokenPipe) == .brokenPipe)
+    #expect(Errno(approximating: .pipeEnded) == .brokenPipe)
     #expect(Errno(approximating: .alreadyExists) == .fileExists)
     #expect(Errno(approximating: .diskFull) == .noSpace)
     // Unrecognized codes become EINVAL.
-    #expect(Errno(approximating: .notSupported) == .invalidArgument)
-    #expect(Errno(approximating: .noData) == .invalidArgument)
+    #expect(Errno(approximating: .operationNotSupported) == .invalidArgument)
+    #expect(Errno(approximating: .noDataAvailable) == .invalidArgument)
     #expect(Errno(approximating: Win32Error(12345)) == .invalidArgument)
   }
 }
