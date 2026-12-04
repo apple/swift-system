@@ -35,15 +35,15 @@ private struct Pipe {
     self.write = Win32.UnsafeFileHandle(rawValue: write!)!
   }
 
-  // Writes fail with `.noData` once the read end closes. This checks a close
-  // without touching the closed value, which another test's handle may have
-  // reused.
+  // Writes fail with `.pipeClosing` once the read end closes. This checks a
+  // close without touching the closed value, which another test's handle may
+  // have reused.
   func readEndIsClosed() throws(Win32Error) -> Bool {
     var byte: UInt8 = 0
     var written: DWORD = 0
     if WriteFile(write.rawValue, &byte, 1, &written, nil) { return false }
     let error = Win32Error(GetLastError())
-    guard error == .noData else { throw error }
+    guard error == .pipeClosing else { throw error }
     return true
   }
 
