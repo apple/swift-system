@@ -11,6 +11,7 @@
 
 * **v1** Initial version.
 * **v2** Rename `Win32.Error` to a top-level `Win32Error`. Clarify the synthesized code's bits and how wrappers can throw `.success`. Add `NTStatus` to **Future directions**.
+* **v3** Rename constants that share a name with an `Errno` member and declare `~=` on an internal protocol.
 
 ## Introduction
 
@@ -160,21 +161,21 @@ public struct Win32Error: RawRepresentable, Error, Sendable, Hashable, Codable {
   public static var notLocked: Win32Error { get }              // ERROR_NOT_LOCKED
   public static var negativeSeek: Win32Error { get }           // ERROR_NEGATIVE_SEEK
   public static var endOfFile: Win32Error { get }              // ERROR_HANDLE_EOF
-  public static var brokenPipe: Win32Error { get }             // ERROR_BROKEN_PIPE
-  public static var notSupported: Win32Error { get }           // ERROR_NOT_SUPPORTED
-  public static var fileExists: Win32Error { get }             // ERROR_FILE_EXISTS
+  public static var pipeEnded: Win32Error { get }              // ERROR_BROKEN_PIPE
+  public static var operationNotSupported: Win32Error { get }  // ERROR_NOT_SUPPORTED
+  public static var fileAlreadyExists: Win32Error { get }      // ERROR_FILE_EXISTS
   public static var invalidParameter: Win32Error { get }       // ERROR_INVALID_PARAMETER
   public static var insufficientBuffer: Win32Error { get }     // ERROR_INSUFFICIENT_BUFFER
   public static var invalidName: Win32Error { get }            // ERROR_INVALID_NAME
   public static var badPathName: Win32Error { get }            // ERROR_BAD_PATHNAME
   public static var alreadyExists: Win32Error { get }          // ERROR_ALREADY_EXISTS
-  public static var fileTooLarge: Win32Error { get }           // ERROR_FILE_TOO_LARGE
+  public static var fileSizeLimitExceeded: Win32Error { get }  // ERROR_FILE_TOO_LARGE
   public static var diskFull: Win32Error { get }               // ERROR_DISK_FULL
   public static var pipeBusy: Win32Error { get }               // ERROR_PIPE_BUSY
-  public static var noData: Win32Error { get }                 // ERROR_NO_DATA
+  public static var noDataAvailable: Win32Error { get }        // ERROR_NO_DATA
   public static var pipeNotConnected: Win32Error { get }       // ERROR_PIPE_NOT_CONNECTED
   public static var moreData: Win32Error { get }               // ERROR_MORE_DATA
-  public static var notDirectory: Win32Error { get }           // ERROR_DIRECTORY
+  public static var notADirectory: Win32Error { get }          // ERROR_DIRECTORY
   public static var operationAborted: Win32Error { get }       // ERROR_OPERATION_ABORTED
   public static var ioPending: Win32Error { get }              // ERROR_IO_PENDING
   public static var userMappedFile: Win32Error { get }         // ERROR_USER_MAPPED_FILE
@@ -210,16 +211,23 @@ extension Win32Error: CustomStringConvertible, CustomDebugStringConvertible {
   public var debugDescription: String { get }
 }
 
-extension Win32Error {
-  public static func ~= (_ lhs: Win32Error, _ rhs: Error) -> Bool
+@usableFromInline
+internal protocol _Win32ErrorCode: Error, Equatable {}
+
+extension _Win32ErrorCode {
+  public static func ~= (match: Self, error: any Error) -> Bool
 }
+
+extension Win32Error: _Win32ErrorCode {}
 ```
 
-The named constants are not exhaustive. They cover every code that System's Win32 APIs document plus codes that callers commonly branch on.
+The named constants are not exhaustive. They cover every code that System's Win32 APIs document plus codes that callers commonly branch on. Six constants don't follow their C names because `Errno` already has members with those names. Otherwise, a shorthand pattern like `case .fileExists` on a `Win32Error` would resolve to `Errno`'s member and never match.
 
 The last code is System's own and uses a base of `0xA0535900`. It sets the customer bit (29) and the severity bit (31), so it's a customer-defined failure `HRESULT` rather than a system error code. `isSynthesized` checks for System's base.
 
 System may reuse a Windows code if it accurately describes the condition, even for a check Windows doesn't make itself. For example, a System wrapper throws `.invalidParameter` for an argument it rejects before calling Win32, such as an overlapped flag or a negative offset. System only synthesizes a code when no Windows code fits.
+
+`Win32Error` gets its `~=` from an internal protocol rather than declaring it directly. Otherwise, `Win32Error`'s operator would take over a case like `case .accessDenied` on another error type with an `accessDenied` member, and the case would never match. As a result, `catch .sharingViolation` works when the `do` only throws `Win32Error`, but an untyped `catch` must use `catch Win32Error.sharingViolation`.
 
 ### Converting to `Errno`
 
@@ -317,6 +325,15 @@ Rejected because:
 * Error domains can be useful as top-level types, even when their APIs are namespaced. `Win32Error` is generally useful outside the `Win32` namespace, and it aligns with other top-level errors (`POSIXError`, `MachError`, `Errno`).
 * Future `NTStatus` and `HResult` types would fit in with their peers.
 * A nested `Error` shadows `Swift.Error` in every `extension Win32 { }`, including clients' extensions.
+
+### Declare `~=` directly on `Win32Error`
+
+Declare `~=` on `Win32Error`, like `Errno`, so that a shorthand pattern such as `.accessDenied` also works in an untyped `catch`.
+
+Rejected because the compiler would also consider `Win32Error`'s operator for shorthand patterns on other error types:
+
+* `case .fileExists` on an `Errno` would be ambiguous whenever `Win32Error` has a member with the same name.
+* `case .accessDenied` on an `Equatable` error without its own `~=` would resolve to `Win32Error.accessDenied` and never match.
 
 ### A separate `Win32System` module
 

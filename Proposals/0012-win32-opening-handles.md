@@ -208,12 +208,12 @@ extension Win32.DirectoryHandle {
   ///
   /// Throws ``Win32Error/invalidParameter`` if `flags` contains
   /// `FILE_FLAG_OVERLAPPED`, which ``Win32/DirectoryHandle`` does not support,
-  /// and ``Win32Error/notDirectory`` if `path` names a file that's not a
+  /// and ``Win32Error/notADirectory`` if `path` names a file that's not a
   /// directory.
   ///
   /// - Warning: If `flags` contains ``Win32/FileFlags/deleteOnClose`` and
   ///   `path` names a file that's not a directory, the file is deleted when
-  ///   this method closes the handle and throws ``Win32Error/notDirectory``.
+  ///   this method closes the handle and throws ``Win32Error/notADirectory``.
   ///
   /// The corresponding C function is `CreateFileW`.
   public static func open(
