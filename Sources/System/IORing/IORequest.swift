@@ -14,7 +14,7 @@ public import CSystemIOUring
 
 @usableFromInline
 internal enum IORequestCore {
-    case nop  // nothing here
+    case nop(context: UInt64)
     case openat(
         atDirectory: FileDescriptor,
         path: FilePath,
@@ -199,7 +199,7 @@ extension IORing {
 
 extension IORing.Request {
     @inlinable public static func nop(context: UInt64 = 0) -> IORing.Request {
-        .init(core: .nop)
+        .init(core: .nop(context: context))
     }
 
     // Poll
@@ -600,8 +600,9 @@ extension IORing.Request {
     ) -> RawIORequest {
         var request = RawIORequest()
         switch extractCore() {
-        case .nop:
+        case .nop(let context):
             request.operation = .nop
+            request.rawValue.user_data = context
         case .openatSlot(
             let atDirectory, let path, let mode, let options, let permissions, let fileSlot,
             let context):
