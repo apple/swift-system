@@ -735,13 +735,14 @@ public struct IORing: ~Copyable {
     }
 
     /// Removes registered files from the ring
-    public func unregisterFiles() throws(Errno) {
+    public mutating func unregisterFiles() throws(Errno) {
         _ = try _ioUringRegister(
             ringDescriptor: ringDescriptor,
             opcode: RegistrationOps.unregisterFiles.rawValue,
             arg: nil,
             nrArgs: 0
         )
+        _registeredFiles = []
     }
 
     /// Allows access to registered files by index
@@ -801,13 +802,14 @@ public struct IORing: ~Copyable {
         RegisteredResources(resources: _registeredBuffers)
     }
 
-    public func unregisterBuffers() throws(Errno) {
+    public mutating func unregisterBuffers() throws(Errno) {
         _ = try _ioUringRegister(
             ringDescriptor: self.ringDescriptor,
             opcode: RegistrationOps.unregisterBuffers.rawValue,
             arg: nil,
             nrArgs: 0
         )
+        _registeredBuffers = []
     }
 
     /// Sends all prepared requests to the kernel for processing. Results will be delivered as completions, which can be dequeued from the ring.
