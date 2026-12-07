@@ -17,10 +17,7 @@ install(FILES
   include/CSystemShared.h
   include/CSystemWASI.h
   include/io_uring.h
+  include/LICENSE-liburing.txt
   include/module.modulemap
   DESTINATION include/CSystem)
-install(FILES
-  include/liburing/io_uring.h
-  include/liburing/LICENSE.txt
-  DESTINATION include/CSystem/liburing)
 set_property(GLOBAL APPEND PROPERTY SWIFT_SYSTEM_EXPORTS CSystem)

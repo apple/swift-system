@@ -19,7 +19,6 @@ import Musl
 
 @usableFromInline
 internal struct RawIORequest: ~Copyable {
-    // Use the vendored SQE layout independently of the installed Linux headers.
     @usableFromInline var rawValue: swift_io_uring_sqe
 
     @inlinable public init() {

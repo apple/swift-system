@@ -4,7 +4,7 @@
 # Licensed under Apache License v2.0 with Runtime Library Exception
 # See https://swift.org/LICENSE.txt for license information
 
-"""Regenerate the private io_uring UAPI header from a pinned upstream copy."""
+"""Regenerate Sources/CSystem/include/io_uring.h from a pinned upstream copy."""
 
 import hashlib
 from pathlib import Path
@@ -20,25 +20,25 @@ if hashlib.sha256(upstream).hexdigest() != expected:
 header = upstream.decode()
 start = header.index("#include <linux/fs.h>")
 end = header.index("#ifdef __cplusplus", start)
-header = header[:start] + """// Adapted for Swift System: use libc integer types without Linux headers.
-#include <stdint.h>
+header = header[:start] + """// Adapted by Utilities/vendor-liburing.py, see Utilities/README-liburing.md.
+// Swift System uses the MIT option for its license, see LICENSE-liburing.txt.
 
 struct swift_io_uring_kernel_timespec {
-    int64_t tv_sec;
-    int64_t tv_nsec;
+    long long tv_sec;
+    long long tv_nsec;
 };
 
 """ + header[end:]
 
 types = {
-    "__u8": "uint8_t",
-    "__u16": "uint16_t",
-    "__u32": "uint32_t",
-    "__u64": "uint64_t",
-    "__s32": "int32_t",
-    "__kernel_rwf_t": "int32_t",
+    "__u8": "unsigned char",
+    "__u16": "unsigned short",
+    "__u32": "unsigned int",
+    "__u64": "unsigned long long",
+    "__s32": "int",
+    "__kernel_rwf_t": "int",
     "__kernel_timespec": "swift_io_uring_kernel_timespec",
-    "__aligned_u64": "uint64_t __attribute__((aligned(8)))",
+    "__aligned_u64": "unsigned long long __attribute__((aligned(8)))",
 }
 
 
@@ -55,6 +55,8 @@ def rename(match):
     return identifier
 
 
-header = re.sub(r"\b[A-Za-z_][A-Za-z_0-9]*\b", rename, header)
-output = Path(__file__).resolve().parents[1] / "Sources/CSystem/include/liburing/io_uring.h"
+# Keep upstream's license notice verbatim.
+notice_end = header.index("#ifndef LINUX_IO_URING_H")
+header = header[:notice_end] + re.sub(r"\b[A-Za-z_][A-Za-z_0-9]*\b", rename, header[notice_end:])
+output = Path(__file__).resolve().parents[1] / "Sources/CSystem/include/io_uring.h"
 output.write_text(header)
