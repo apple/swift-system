@@ -4,6 +4,7 @@
 import XCTest
 import CSystem // for eventfd and csystem_io_uring_setup
 import CSystemIOUring
+import Dispatch // for the delayed writer in testBlockingConsumeCompletionsCountsAlreadyConsumed
 #if canImport(Glibc)
 import Glibc // for errno
 #elseif canImport(Musl)
@@ -179,7 +180,7 @@ final class IORingTests: XCTestCase {
         _ = try ring.blockingConsumeCompletion() //read
         _ = try eventFD.read(into: efdBuf)
         _ = try ring.blockingConsumeCompletion() //close
-        let result = String(cString: rawBuffer.assumingMemoryBound(to: CChar.self).baseAddress!)
+        let result = String(decoding: rawBuffer, as: UTF8.self)
         XCTAssertEqual(result, "Hello, World!")
 
         //Part 2: delete that file, then use the ring to write out a new one
@@ -203,7 +204,7 @@ final class IORingTests: XCTestCase {
         let nonRingFD = try FileDescriptor.open(path, .readOnly)
         let bytesRead = try nonRingFD.read(into: rawBuffer)
         XCTAssert(bytesRead == 13)
-        let result2 = String(cString: rawBuffer.assumingMemoryBound(to: CChar.self).baseAddress!)
+        let result2 = String(decoding: rawBuffer, as: UTF8.self)
         XCTAssertEqual(result2, "Hello, World!")
         try cleanUpHelloWorldFile(parent)
         efdBuf.deallocate()
@@ -278,7 +279,7 @@ final class IORingTests: XCTestCase {
         _ = try ring.blockingConsumeCompletion() // read
         _ = try ring.blockingConsumeCompletion() // close
 
-        let result = String(cString: rawBuffer.assumingMemoryBound(to: CChar.self).baseAddress!)
+        let result = String(decoding: rawBuffer, as: UTF8.self)
         XCTAssertEqual(result, "Hello, World!")
 
         try cleanUpHelloWorldFile(parent)
@@ -718,6 +719,54 @@ final class IORingTests: XCTestCase {
         // Checking for the error must happen first.
         let invalidDescriptor = Int32(IORing.Request.PollEvents.invalidDescriptor.rawValue)
         XCTAssertNotEqual(completion.result & invalidDescriptor, 0)
+    }
+
+    // `minimumCount` is the total to wait for, so completions that were
+    // already in the ring count toward it.
+    func testBlockingConsumeCompletionsCountsAlreadyConsumed() throws {
+        try XCTSkipIf(!uringEnabled, failureMessage)
+        var ring = try IORing(queueDepth: 8)
+        let (readFD, writeFD) = try FileDescriptor.pipe()
+        defer {
+            try? readFD.close()
+            try? writeFD.close()
+        }
+        // The nop completes during submission. The poll completes only when
+        // the writer below sends a byte, after the nop has been consumed.
+        XCTAssertTrue(ring.prepare(request: .nop()))
+        XCTAssertTrue(ring.prepare(
+            request: .pollAdd(readFD, events: .readable, context: 2)))
+        try ring.submitPreparedRequests()
+        let writerDone = DispatchSemaphore(value: 0)
+        DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(200)) {
+            _ = try? writeFD.writeAll([1])
+            writerDone.signal()
+        }
+
+        var contexts: [UInt64] = []
+        var errors: [Errno] = []
+        let start = ContinuousClock.now
+        ring.blockingConsumeCompletions(minimumCount: 2, timeout: .seconds(3)) {
+            (completion: consuming IORing.Completion?, error, done) in
+            if let completion { contexts.append(completion.context) }
+            if let error { errors.append(error) }
+        }
+        XCTAssertEqual(errors, [], "two operations completed, so there should be no timeout")
+        XCTAssertEqual(contexts.sorted(), [0, 2])
+        // The poll completes after about 200 ms. Waiting out the 3 s timeout
+        // means the call waited for two completions on top of the nop.
+        XCTAssertLessThan(ContinuousClock.now - start, .seconds(2))
+        // Don't let the deferred close race the delayed write.
+        writerDone.wait()
+    }
+
+    func testNopKeepsContext() throws {
+        try XCTSkipIf(!uringEnabled, failureMessage)
+        var ring = try IORing(queueDepth: 4)
+        XCTAssertTrue(try ring.submit(linkedRequests: .nop(context: 42)))
+        let completion = try ring.blockingConsumeCompletion(timeout: .seconds(1))
+        XCTAssertEqual(completion.result, 0)
+        XCTAssertEqual(completion.context, 42)
     }
 }
 #endif // os(Linux)
