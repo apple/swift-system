@@ -10,23 +10,21 @@
 // Internal wrappers and typedefs which help reduce #if littering in System's
 // code base.
 
-// TODO: Should CSystem just include all the header files we need?
-
 #if SYSTEM_PACKAGE_DARWIN
 import Darwin
 #elseif os(Windows)
-import CSystem
 import ucrt
+import WinSDK
 #elseif canImport(Glibc)
-import CSystem
+#if os(Linux)
+import CSystemStatFS
+#endif
 import Glibc
 #elseif canImport(Musl)
-import CSystem
 import Musl
 #elseif canImport(WASILibc)
 import WASILibc
 #elseif canImport(Android)
-import CSystem
 import Android
 #else
 #error("Unsupported Platform")
@@ -79,10 +77,6 @@ internal var system_errno: CInt {
 
 // Convention: `system_foo` is system's wrapper for `foo`.
 
-internal func system_strerror(_ __errnum: Int32) -> UnsafeMutablePointer<Int8>! {
-  strerror(__errnum)
-}
-
 internal func system_strlen(_ s: UnsafePointer<CChar>) -> Int {
   strlen(s)
 }
@@ -108,6 +102,17 @@ internal func system_fstat(_ fd: CInt, _ s: inout CInterop.Stat) -> Int32 {
 internal func system_fstatat(_ fd: CInt, _ p: UnsafePointer<CChar>, _ s: inout CInterop.Stat, _ flags: CInt) -> Int32 {
   fstatat(fd, p, &s, flags)
 }
+
+#if !os(WASI)
+@available(System 1.9.0, *)
+internal func system_statfs(_ p: UnsafePointer<CChar>, _ s: inout CInterop.StatFS) -> Int32 {
+  statfs(p, &s)
+}
+@available(System 1.9.0, *)
+internal func system_fstatfs(_ fd: CInt, _ s: inout CInterop.StatFS) -> Int32 {
+  fstatfs(fd, &s)
+}
+#endif
 #endif
 
 // Convention: `system_platform_foo` is a
@@ -184,7 +189,7 @@ extension String {
 // TLS
 #if os(Windows)
 internal typealias _PlatformTLSKey = DWORD
-#elseif os(WASI) && (swift(<6.1) || !_runtime(_multithreaded))
+#elseif os(WASI) && !_runtime(_multithreaded)
 // Mock TLS storage for single-threaded WASI.
 // Carries no state of its own, and only used to index `sharedTLSStorage`.
 internal final class _PlatformTLSKey: @unchecked Sendable {
@@ -214,7 +219,7 @@ internal func makeTLSKey() -> _PlatformTLSKey {
     fatalError("Unable to create key")
   }
   return raw
-  #elseif os(WASI) && (swift(<6.1) || !_runtime(_multithreaded))
+  #elseif os(WASI) && !_runtime(_multithreaded)
   return _PlatformTLSKey()
   #else
   var raw = pthread_key_t()

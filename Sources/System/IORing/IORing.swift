@@ -1,7 +1,17 @@
+/*
+ This source file is part of the Swift System open source project
+
+ Copyright (c) 2023 - 2026 Apple Inc. and the Swift System project authors
+ Licensed under Apache License v2.0 with Runtime Library Exception
+
+ See https://swift.org/LICENSE.txt for license information
+*/
+
 #if compiler(>=6.2) && $Lifetimes
 #if os(Linux)
 
-import CSystem
+internal import CSystem
+public import CSystemIOUring
 // needed for mmap
 #if canImport(Glibc)
 import Glibc
@@ -42,8 +52,8 @@ extension UnsafeMutableRawBufferPointer {
 }
 
 /// Owns the FilePaths whose interior pointers have been written into pending
-/// SQEs. The kernel copies SQE-referenced data out during io_uring_enter (due to
-/// IORING_FEAT_SUBMIT_STABLE), so the paths only need to live across the prepare->submit gap
+/// SQEs. The kernel copies SQE-referenced data out during `io_uring_enter` (due to
+/// `IORING_FEAT_SUBMIT_STABLE`), so the paths only need to live across the prepare->submit gap
 /// This is a class purely to avoid making methods calling `pin` mutating, which would be an API break
 @usableFromInline
 internal final class PendingPathBuffers {
@@ -223,7 +233,7 @@ private func setUpRing(
 
     var err: Errno? = nil
     let ringDescriptor = withUnsafeMutablePointer(to: &params) {
-        let result = io_uring_setup(queueDepth, $0)
+        let result = csystem_io_uring_setup(queueDepth, $0)
         if result < 0 {
             err = Errno.current
         }
@@ -510,11 +520,10 @@ public struct IORing: ~Copyable {
         var count = 0
         while let completion = _tryConsumeCompletion(ring: completionRing) {
             count += 1
-            if completion.result < 0 {
-                try consumer(nil, Errno(rawValue: -completion.result), false)
-            } else {
-                try consumer(completion, nil, false)
-            }
+            // We still return the completion for a failed operation so that the
+            // caller can tell which request failed through its `context`.
+            let error = completion.error
+            try consumer(completion, error, false)
             if count == maximumCount {
                 try consumer(nil, nil, true)
                 return
@@ -533,7 +542,9 @@ public struct IORing: ~Copyable {
                     _ = try _ioUringEnter2(
                         ringDescriptor: ringDescriptor,
                         toSubmit: 0,
-                        minComplete: minimumCount,
+                        // `count` completions were already consumed above, and the
+                        // kernel only counts the ones still in the ring.
+                        minComplete: minimumCount - UInt32(count),
                         flags: flags,
                         args: extraArgs,
                         argsSize: sz
@@ -566,17 +577,14 @@ public struct IORing: ~Copyable {
             var count = 0
             while let completion = _tryConsumeCompletion(ring: completionRing) {
                 count += 1
-                if completion.result < 0 {
-                    try consumer(nil, Errno(rawValue: -completion.result), false)
-                } else {
-                    try consumer(completion, nil, false)
-                }
+                let error = completion.error
+                try consumer(completion, error, false)
                 if count == maximumCount {
                     break
                 }
             }
-            try consumer(nil, nil, true)
         }
+        try consumer(nil, nil, true)
     }
 
     @inlinable
@@ -586,17 +594,23 @@ public struct IORing: ~Copyable {
         var result: Completion? = nil
         try _blockingConsumeCompletionGuts(minimumCount: 1, maximumCount: 1, extraArgs: extraArgs) {
             (completion: consuming Completion?, error, done) throws(Errno) in
-            if let error {
-                throw error
-            }
             if let completion {
                 result = consume completion
+            } else if let error {
+                throw error
             }
         }
         return result.take()!
     }
 
     /// Synchronously waits for an operation to complete for up to `timeout` (or forever if not specified)
+    ///
+    /// The completion is returned even if its operation failed. Check
+    /// ``IORing/Completion/error`` to find out whether it did, and
+    /// ``IORing/Completion/context`` to find out which request it belongs to.
+    ///
+    /// - Throws: An error of the ring itself, such as ``Errno/timeout`` when
+    ///   no operation completed within `timeout`.
     @inlinable
     public func blockingConsumeCompletion(
         timeout: Duration? = nil
@@ -620,7 +634,17 @@ public struct IORing: ~Copyable {
         }
     }
 
-    /// Synchronously waits for `minimumCount` or more operations to complete for up to `timeout` (or forever if not specified). For each completed operation found, `consumer` is called to handle processing it
+    /// Synchronously waits for `minimumCount` or more operations to complete for up to `timeout`
+    /// (or forever if not specified). For each completed operation found, `consumer` is called to handle
+    /// processing it.
+    ///
+    /// `consumer` receives a completion, an error, and whether consuming is done:
+    /// - For each completed operation, it receives the completion. If the
+    ///   operation failed, it receives the operation's error alongside the
+    ///   completion.
+    /// - If the ring itself fails, such as with ``Errno/timeout``, it receives
+    ///   the error without a completion.
+    /// - Once consuming is done, it is called a final time with `done` set to `true`.
     @inlinable
     public func blockingConsumeCompletions<Err: Error>(
         minimumCount: UInt32 = 1,
@@ -648,10 +672,6 @@ public struct IORing: ~Copyable {
                 minimumCount: minimumCount, maximumCount: UInt32.max, consumer: consumer)
         }
     }
-
-    // public func peekNextCompletion() -> IOCompletion {
-
-    // }
 
     /// Takes a completed operation from the ring and returns it, if one is ready. Otherwise, returns nil.
     @inlinable
@@ -801,6 +821,14 @@ public struct IORing: ~Copyable {
     }
 
     /// Sends all prepared requests to the kernel for processing, and then dequeues at least `minimumCount` completions, waiting up to `timeout` for them to become available. `consumer` is called to process each completed IO operation as it becomes available.
+    ///
+    /// `consumer` receives a completion, an error, and whether consuming is done:
+    /// - For each completed operation, it receives the completion. If the
+    ///   operation failed, it receives the operation's error alongside the
+    ///   completion.
+    /// - If submitting the requests or waiting for completions fails, such as
+    ///   with ``Errno/timeout``, it receives the error without a completion.
+    /// - Once consuming is done, it is called a final time with `done` set to `true`.
     @inlinable
     public func submitPreparedRequestsAndConsumeCompletions<Err: Error>(
         minimumCount: UInt32 = 1,
@@ -876,7 +904,7 @@ public struct IORing: ~Copyable {
         return true
     }
 
-    /// Describes which io_uring features are supported by the kernel this program is running on
+    /// Describes which `io_uring` features are supported by the kernel this program is running on
     public struct Features: OptionSet, RawRepresentable, Hashable {
 		public let rawValue: UInt32
 		
@@ -902,7 +930,7 @@ public struct IORing: ~Copyable {
 		@inlinable public static var bundledSendReceive: Features { .init(rawValue: UInt32(1) << 14) } //IORING_FEAT_RECVSEND_BUNDLE
 	}
 
-    /// Describes which io_uring features are supported by the kernel this program is running on
+    /// Describes which `io_uring` features are supported by the kernel this program is running on
 	public var supportedFeatures: Features {
         return features
     }

@@ -1,7 +1,7 @@
 #[[
 This source file is part of the Swift System open source project
 
-Copyright (c) 2020 Apple Inc. and the Swift System project authors
+Copyright (c) 2020 - 2026 Apple Inc. and the Swift System project authors
 Licensed under Apache License v2.0 with Runtime Library Exception
 
 See https://swift.org/LICENSE.txt for license information
@@ -31,7 +31,7 @@ set_target_properties(SystemPackage PROPERTIES
 set(SWIFT_SYSTEM_AVAILABILITY_VERSIONS
   0.0.1 0.0.2 0.0.3
   1.1.0 1.1.1 1.2.0 1.2.1 1.3.0 1.3.1 1.3.2 1.4.0
-  1.7.0
+  1.7.0 1.9.0
   199)
 set(SWIFT_SYSTEM_SOURCE_AVAILABILITY
   "macOS 10.10, iOS 8.0, watchOS 2.0, tvOS 9.0, visionOS 1.0")
@@ -61,13 +61,16 @@ target_sources(SystemPackage PRIVATE
   FileSystem/FileMode.swift
   FileSystem/FileType.swift
   FileSystem/Identifiers.swift
-  FileSystem/Stat.swift)
+  FileSystem/MountFlags.swift
+  FileSystem/Stat.swift
+  FileSystem/StatFS.swift)
 if(CMAKE_SYSTEM_NAME STREQUAL Linux)
   target_sources(SystemPackage PRIVATE
     IORing/IOCompletion.swift
     IORing/IORequest.swift
     IORing/IORing.swift
     IORing/IORing+Util.swift
+    IORing/PollEvents.swift
     IORing/RawIORequest.swift)
 endif()
 target_sources(SystemPackage PRIVATE
@@ -79,8 +82,15 @@ target_sources(SystemPackage PRIVATE
   Internals/RawBuffer.swift
   Internals/Syscalls.swift
   Internals/WindowsSyscallAdapters.swift)
+target_sources(SystemPackage PRIVATE
+  Win32/Win32.swift
+  Win32/Win32Error.swift)
 target_link_libraries(SystemPackage PUBLIC
   CSystem)
+if(CMAKE_SYSTEM_NAME STREQUAL Linux)
+  target_link_libraries(SystemPackage PUBLIC
+    CSystemStatFS)
+endif()
 
 set(SWIFT_SYSTEM_APPLE_PLATFORMS "Darwin" "iOS" "watchOS" "tvOS" "visionOS")
 if(CMAKE_SYSTEM_NAME IN_LIST SWIFT_SYSTEM_APPLE_PLATFORMS)
