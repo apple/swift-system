@@ -864,6 +864,23 @@ final class IORingTests: XCTestCase {
         XCTAssertEqual(completion.result, 0)
         XCTAssertEqual(completion.context, 42)
     }
+
+    func testRegisterAgainAfterUnregister() throws {
+        try XCTSkipIf(!uringEnabled, failureMessage)
+        var ring = try IORing(queueDepth: 4)
+        let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: 16, alignment: 16)
+        defer { buffer.deallocate() }
+
+        XCTAssertEqual(try ring.registerFileSlots(count: 2).count, 2)
+        try ring.unregisterFiles()
+        XCTAssertTrue(ring.registeredFileSlots.isEmpty)
+        XCTAssertEqual(try ring.registerFileSlots(count: 3).count, 3)
+
+        XCTAssertEqual(try ring.registerBuffers(buffer).count, 1)
+        try ring.unregisterBuffers()
+        XCTAssertTrue(ring.registeredBuffers.isEmpty)
+        XCTAssertEqual(try ring.registerBuffers(buffer).count, 1)
+    }
 }
 #endif // os(Linux)
 #endif // compiler(>=6.2) && $Lifetimes
