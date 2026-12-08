@@ -171,7 +171,7 @@ extern int csystem_io_uring_register(int fd, unsigned int opcode, void *arg,
   return syscall(__NR_io_uring_register, fd, opcode, arg, nr_args);
 }
 
-// The kernel ABI that IORing relies on.
+// IORing relies on the following kernel ABI:
 _Static_assert(sizeof(struct swift_io_uring_sqe) == 64, "sqe size");
 _Static_assert(offsetof(struct swift_io_uring_sqe, fd) == 4, "sqe->fd");
 _Static_assert(offsetof(struct swift_io_uring_sqe, off) == 8, "sqe->off");
