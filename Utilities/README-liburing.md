@@ -2,7 +2,7 @@
 
 `Sources/CSystem/include/io_uring.h`, the only header in the `CSystemIOUring` module, is derived from the io_uring interface in liburing 2.12, commit `e907d6a342e80b70874f93abd440b92b8a40b7bc`:
 
-https://github.com/axboe/liburing/blob/e907d6a342e80b70874f93abd440b92b8a40b7bc/src/include/liburing/io_uring.h
+https://raw.githubusercontent.com/axboe/liburing/e907d6a342e80b70874f93abd440b92b8a40b7bc/src/include/liburing/io_uring.h
 
 The vendored copy keeps upstream's copyright and dual-license SPDX notice. Swift System uses the MIT option, whose text is in `LICENSE-liburing.txt` in the same directory.
 
