@@ -6,7 +6,7 @@ https://github.com/axboe/liburing/blob/e907d6a342e80b70874f93abd440b92b8a40b7bc/
 
 The vendored copy keeps upstream's copyright and dual-license SPDX notice. Swift System uses the MIT option, whose text is in `LICENSE-liburing.txt` in the same directory.
 
-To regenerate it, download that file (SHA-256 `e8ba98eb8b9d6d554948179fc7eae59ef9b397fcd8a6732181c37ea408175366`) and run:
+To regenerate the derived header, download the original from the URL above (SHA-256 `e8ba98eb8b9d6d554948179fc7eae59ef9b397fcd8a6732181c37ea408175366`) and run:
 
 ```sh
 python3 Utilities/vendor-liburing.py /path/to/upstream/io_uring.h
