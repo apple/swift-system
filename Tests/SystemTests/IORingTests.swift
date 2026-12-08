@@ -129,8 +129,11 @@ final class IORingTests: XCTestCase {
         var ring: IORing = try IORing(queueDepth: UInt32(depth))
         do {
             _ = try ring.registerFileSlots(count: 1)
-        } catch Errno.notSupported {
-            throw XCTSkip("Kernel < 5.15: file slots are unsupported.")
+        } catch {
+            if error == .notSupported {
+                throw XCTSkip("Kernel < 5.15: file slots are unsupported.")
+            }
+            throw error
         }
         _ = try ring.registerBuffers(buffers)
         return ring
