@@ -20,10 +20,6 @@ import Musl
 #endif
 import Synchronization
 
-private var ioringSupported: Bool {
-    __SWIFT_IORING_SUPPORTED != 0
-}
-
 //This was #defines in older headers, so we redeclare it to get a consistent import
 internal enum RegistrationOps: UInt32 {
 	case registerBuffers		= 0
@@ -107,7 +103,7 @@ internal final class PendingPathBuffers {
 
     @usableFromInline let ringMask: UInt32
 
-    @usableFromInline let cqes: UnsafeBufferPointer<io_uring_cqe>
+    @usableFromInline let cqes: UnsafeBufferPointer<swift_io_uring_cqe>
 }
 
 @inline(__always) @inlinable
@@ -227,8 +223,8 @@ internal func _getSubmissionEntry(
 private func setUpRing(
     queueDepth: UInt32, flags: IORing.SetupFlags
 ) throws(Errno) -> 
-    (params: io_uring_params, ringDescriptor: Int32, ringPtr: UnsafeMutableRawPointer?, ringSize: Int, submissionRingPtr: UnsafeMutableRawPointer?, submissionRingSize: Int, completionRingPtr: UnsafeMutableRawPointer?, completionRingSize: Int, sqes: UnsafeMutableRawPointer) {
-    var params = io_uring_params()
+    (params: swift_io_uring_params, ringDescriptor: Int32, ringPtr: UnsafeMutableRawPointer?, ringSize: Int, submissionRingPtr: UnsafeMutableRawPointer?, submissionRingSize: Int, completionRingPtr: UnsafeMutableRawPointer?, completionRingSize: Int, sqes: UnsafeMutableRawPointer) {
+    var params = swift_io_uring_params()
     params.flags = flags.rawValue
 
     var err: Errno? = nil
@@ -263,7 +259,7 @@ private func setUpRing(
 
     let completionRingSize =
         params.cq_off.cqes
-        + params.cq_entries * UInt32(MemoryLayout<io_uring_cqe>.size)
+        + params.cq_entries * UInt32(MemoryLayout<swift_io_uring_cqe>.size)
 
     let ringSize = Int(max(submitRingSize, completionRingSize))
 
@@ -271,14 +267,14 @@ private func setUpRing(
     var sqPtr: UnsafeMutableRawPointer!
     var cqPtr: UnsafeMutableRawPointer!
 
-    if params.features & IORING_FEAT_SINGLE_MMAP != 0{
+    if params.features & SWIFT_IORING_FEAT_SINGLE_MMAP != 0{
         ringPtr = mmap(
             /* addr: */ nil,
             /* len: */ ringSize,
             /* prot: */ PROT_READ | PROT_WRITE,
             /* flags: */ MAP_SHARED | MAP_POPULATE,
             /* fd: */ ringDescriptor,
-            /* offset: */ off_t(IORING_OFF_SQ_RING)
+            /* offset: */ off_t(SWIFT_IORING_OFF_SQ_RING)
         )
 
         if ringPtr == MAP_FAILED {
@@ -293,7 +289,7 @@ private func setUpRing(
             /* prot: */ PROT_READ | PROT_WRITE,
             /* flags: */ MAP_SHARED | MAP_POPULATE,
             /* fd: */ ringDescriptor,
-            /* offset: */ off_t(IORING_OFF_SQ_RING)
+            /* offset: */ off_t(SWIFT_IORING_OFF_SQ_RING)
         )
 
         if sqPtr == MAP_FAILED {
@@ -308,7 +304,7 @@ private func setUpRing(
             /* prot: */ PROT_READ | PROT_WRITE,
             /* flags: */ MAP_SHARED | MAP_POPULATE,
             /* fd: */ ringDescriptor,
-            /* offset: */ off_t(IORING_OFF_CQ_RING)
+            /* offset: */ off_t(SWIFT_IORING_OFF_CQ_RING)
         )
 
         if cqPtr == MAP_FAILED {
@@ -325,7 +321,7 @@ private func setUpRing(
         /* prot: */ PROT_READ | PROT_WRITE,
         /* flags: */ MAP_SHARED | MAP_POPULATE,
         /* fd: */ ringDescriptor,
-        /* offset: */ off_t(IORING_OFF_SQES)
+        /* offset: */ off_t(SWIFT_IORING_OFF_SQES)
     )
 
     if sqes == MAP_FAILED {
@@ -423,10 +419,6 @@ public struct IORing: ~Copyable {
 
     /// Initializes an IORing with enough space for `queueDepth` prepared requests and completed operations
     public init(queueDepth: UInt32, flags: SetupFlags = []) throws(Errno) {
-        guard ioringSupported else {
-            throw Errno.notSupported
-        }
-
         let (params, tmpRingDescriptor, tmpRingPtr, tmpRingSize, tmpSQPtr, tmpSQSize, tmpCQPtr, tmpCQSize, sqes) = try setUpRing(queueDepth: queueDepth, flags: flags)
         // All throws need to be before initializing ivars here to avoid 
         // "error: conditional initialization or destruction of noncopyable types is not supported; 
@@ -474,7 +466,7 @@ public struct IORing: ~Copyable {
                 .assumingMemoryBound(to: UInt32.self).pointee,
             cqes: UnsafeBufferPointer(
                 start: completionBasePtr.advanced(by: params.cq_off.cqes)
-                    .assumingMemoryBound(to: io_uring_cqe.self),
+                    .assumingMemoryBound(to: swift_io_uring_cqe.self),
                 count: Int(
                     completionBasePtr.advanced(by: params.cq_off.ring_entries)
                         .assumingMemoryBound(to: UInt32.self).pointee)
@@ -533,10 +525,10 @@ public struct IORing: ~Copyable {
         if count < minimumCount {
             while count < minimumCount {
                 var sz = 0
-                var flags = IORING_ENTER_GETEVENTS
+                var flags = SWIFT_IORING_ENTER_GETEVENTS
                 if extraArgs != nil {
                     sz = MemoryLayout<swift_io_uring_getevents_arg>.size
-                    flags |= IORING_ENTER_EXT_ARG
+                    flags |= SWIFT_IORING_ENTER_EXT_ARG
                 }
                 do {
                     _ = try _ioUringEnter2(
@@ -716,9 +708,17 @@ public struct IORing: ~Copyable {
     }
 
     /// Registers `count` files with the ring for later use in IO operations
+    ///
+    /// - Throws: ``Errno/notSupported`` if the kernel can't open files into
+    ///   slots, which requires Linux 5.15.
     public mutating func registerFileSlots(count: Int) throws(Errno) -> RegisteredResources<RegisteredFile.Resource> {
         precondition(_registeredFiles.isEmpty)
         precondition(count < UInt32.max)
+        // Slots need `file_index` (Linux 5.15), which has no feature flag.
+        // IORING_OP_LINKAT arrived in the same release.
+        guard try _supportsOperation(SWIFT_IORING_OP_LINKAT) else {
+            throw Errno.notSupported
+        }
         let files = [UInt32](repeating: UInt32.max, count: count)
 
         try files.withUnsafeBufferPointer { bPtr throws(Errno) in
@@ -732,6 +732,38 @@ public struct IORing: ~Copyable {
 
         _registeredFiles = files
         return registeredFileSlots
+    }
+
+    /// Returns `false` before Linux 5.6, which can't probe.
+    internal func _supportsOperation(_ operation: swift_io_uring_op) throws(Errno) -> Bool {
+        // Enough room for every opcode
+        let opCount = 256
+        let headerSize = MemoryLayout<swift_io_uring_probe>.size
+        let opStride = MemoryLayout<swift_io_uring_probe_op>.stride
+        let probe = UnsafeMutableRawBufferPointer.allocate(
+            byteCount: headerSize + opCount * opStride,
+            alignment: MemoryLayout<swift_io_uring_probe>.alignment)
+        defer { probe.deallocate() }
+        // The kernel rejects a probe that isn't zeroed.
+        probe.initializeMemory(as: UInt8.self, repeating: 0)
+        do {
+            _ = try _ioUringRegister(
+                ringDescriptor: ringDescriptor,
+                opcode: RegistrationOps.registerProbe.rawValue,
+                arg: probe.baseAddress,
+                nrArgs: UInt32(opCount)
+            )
+        } catch Errno.invalidArgument {
+            return false
+        }
+        let index = Int(operation.rawValue)
+        guard index <= Int(probe.load(as: swift_io_uring_probe.self).last_op) else {
+            return false
+        }
+        let op = probe.load(
+            fromByteOffset: headerSize + index * opStride,
+            as: swift_io_uring_probe_op.self)
+        return UInt32(op.flags) & SWIFT_IO_URING_OP_SUPPORTED != 0
     }
 
     /// Removes registered files from the ring

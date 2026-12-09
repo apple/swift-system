@@ -30,17 +30,12 @@ let uringEnabled: Bool = {
 let failureMessage = "Runtime environment does not support IORing."
 
 func isUringEnabled() throws -> Bool {
-    // Even if the kernel supports io_uring, the SystemPackage build may have
-    // been compiled against older kernel headers that lack features it needs
-    // (gated on IORING_TIMEOUT_BOOTTIME in io_uring.h); in that configuration
-    // IORing.init throws ENOTSUP. Treat that as disabled so tests skip cleanly
-    // instead of failing.
+    // io_uring is unavailable, too old, or disabled.
     do throws(Errno) {
         _ = try IORing(queueDepth: 1, flags: [])
     } catch {
         switch error {
-        case .notSupported, .noFunction, .invalidArgument,
-             .notPermitted, .permissionDenied:
+        case .noFunction, .invalidArgument, .notPermitted, .permissionDenied:
             return false
         default:
             throw error
@@ -62,7 +57,7 @@ func isUringEnabled() throws -> Bool {
     //   - ENOSYS  -> syscall doesn't exist (Linux < 5.1) -> disabled.
     //   - EPERM or EACCES -> treat as disabled
     //   - propagate any other error.
-    var params = io_uring_params()
+    var params = swift_io_uring_params()
     let raw = csystem_io_uring_setup(1, &params)
     if raw < 0 {
         let err = Errno(rawValue: errno)
@@ -99,6 +94,17 @@ final class IORingTests: XCTestCase {
         XCTAssertEqual(completion.result, 0)
     }
 
+    func testOperationProbe() throws {
+        try XCTSkipIf(!uringEnabled, failureMessage)
+        let ring = try IORing(queueDepth: 1)
+        try XCTSkipIf(
+            !ring._supportsOperation(SWIFT_IORING_OP_NOP),
+            "Kernel < 5.6: probing operations is unsupported."
+        )
+        XCTAssertTrue(try ring._supportsOperation(SWIFT_IORING_OP_READ))
+        XCTAssertFalse(try ring._supportsOperation(swift_io_uring_op(rawValue: 255)))
+    }
+
     func makeHelloWorldFile() throws -> (dir: FileDescriptor, file: FilePath) {
         mkdir("/tmp/IORingTests/", 0o777)
         let path: FilePath = "/tmp/IORingTests/test.txt"
@@ -122,7 +128,14 @@ final class IORingTests: XCTestCase {
 
     func setupTestRing(depth: Int, fileSlots: Int, buffers: [UnsafeMutableRawBufferPointer]) throws -> IORing {
         var ring: IORing = try IORing(queueDepth: UInt32(depth))
-        _ = try ring.registerFileSlots(count: 1)
+        do {
+            _ = try ring.registerFileSlots(count: 1)
+        } catch {
+            if error == .notSupported {
+                throw XCTSkip("Kernel < 5.15: file slots are unsupported.")
+            }
+            throw error
+        }
         _ = try ring.registerBuffers(buffers)
         return ring
     }
