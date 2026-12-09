@@ -1,6 +1,6 @@
 # A `Win32` Namespace and `Win32Error` for Swift System
 
-* Proposal: [SYS-0010](0010-win32-namespace-and-error.md)
+* Proposal: [SYS-0010](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0010-win32-namespace-and-error.md)
 * Author: [Jonathan Flat](https://github.com/jrflat)
 * Review Manager: TBD
 * Status: **Draft**
@@ -22,14 +22,14 @@ It's the foundation for a series of proposals that nest their types in the names
 | API | Proposal |
 | --- | --- |
 | `Win32` namespace, `Win32Error` | This proposal |
-| `Win32.FileHandle`, `Win32.UnsafeFileHandle`, ownership and closing | [SYS-0011](0011-win32-filehandle.md) |
-| Opening files and directories, duplication, and reopening | [SYS-0012](0012-win32-opening-handles.md) |
-| `FileDescriptor` bridging for `Win32` file handles | [SYS-0013](0013-win32-filedescriptor-bridging.md) |
-| Reading, writing, seeking, flushing, and resizing | [SYS-0014](0014-win32-file-io.md) |
-| `Win32.FileType` | [SYS-0015](0015-win32-file-type.md) |
-| Byte-range locking | [SYS-0016](0016-win32-byte-range-locking.md) |
-| Volume information for a handle | [SYS-0017](0017-win32-volume-information.md) |
-| Final path name for a handle | [SYS-0018](0018-win32-final-path-name.md) |
+| `Win32.FileHandle`, `Win32.UnsafeFileHandle`, ownership and closing | [SYS-0011](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0011-win32-filehandle.md) |
+| Opening files and directories, duplication, and reopening | [SYS-0012](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0012-win32-opening-handles.md) |
+| `FileDescriptor` bridging for `Win32` file handles | [SYS-0013](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0013-win32-filedescriptor-bridging.md) |
+| Reading, writing, seeking, flushing, and resizing | [SYS-0014](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0014-win32-file-io.md) |
+| `Win32.FileType` | [SYS-0015](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0015-win32-file-type.md) |
+| Byte-range locking | [SYS-0016](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0016-win32-byte-range-locking.md) |
+| Volume information for a handle | [SYS-0017](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0017-win32-volume-information.md) |
+| Final path name for a handle | [SYS-0018](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0018-win32-final-path-name.md) |
 
 See **Future directions** for additional APIs that could follow.
 
@@ -51,7 +51,7 @@ Win32 is the documented, stable, ABI-committed system interface for desktop Wind
 
 ### System has no home for Windows-native APIs
 
-The library already treats POSIX and Windows file metadata as disjoint surfaces. [SYS-0006](0006-system-stat.md) implements `Stat` and related types for Unix-like platforms only, where we argue in its **Alternatives considered**:
+The library already treats POSIX and Windows file metadata as disjoint surfaces. [SYS-0006](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0006-system-stat.md) implements `Stat` and related types for Unix-like platforms only, where we argue in its **Alternatives considered**:
 
 > Rather than forcing Windows file metadata semantics into a cross-platform `Stat` type, we should instead create Windows-specific types that give developers full access to platform-native file metadata.
 
@@ -267,20 +267,20 @@ These stages could follow the proposals in the **Introduction**:
 | --- | --- |
 | Querying file information | Below |
 | Setting file information | Below |
-| Security descriptors, ACLs, and SIDs | Below, [SYS-0012](0012-win32-opening-handles.md) |
-| Directory enumeration, change notification, and creation | [SYS-0012](0012-win32-opening-handles.md) |
-| Creating and querying named pipes | [SYS-0012](0012-win32-opening-handles.md), [SYS-0015](0015-win32-file-type.md) |
-| Standard handles and console detection | [SYS-0011](0011-win32-filehandle.md), [SYS-0015](0015-win32-file-type.md) |
-| Asynchronous I/O, including scatter/gather | [SYS-0011](0011-win32-filehandle.md), [SYS-0014](0014-win32-file-io.md) |
-| Volume queries by path, including free space | [SYS-0017](0017-win32-volume-information.md) |
-| `DeviceIoControl` and `FSCTL` codes | [SYS-0018](0018-win32-final-path-name.md) |
-| Portable metadata over `Stat` and the Win32 types | [SYS-0006](0006-system-stat.md), [SYS-0012](0012-win32-opening-handles.md), [SYS-0017](0017-win32-volume-information.md) |
+| Security descriptors, ACLs, and SIDs | Below, [SYS-0012](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0012-win32-opening-handles.md) |
+| Directory enumeration, change notification, and creation | [SYS-0012](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0012-win32-opening-handles.md) |
+| Creating and querying named pipes | [SYS-0012](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0012-win32-opening-handles.md), [SYS-0015](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0015-win32-file-type.md) |
+| Standard handles and console detection | [SYS-0011](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0011-win32-filehandle.md), [SYS-0015](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0015-win32-file-type.md) |
+| Asynchronous I/O, including scatter/gather | [SYS-0011](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0011-win32-filehandle.md), [SYS-0014](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0014-win32-file-io.md) |
+| Volume queries by path, including free space | [SYS-0017](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0017-win32-volume-information.md) |
+| `DeviceIoControl` and `FSCTL` codes | [SYS-0018](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0018-win32-final-path-name.md) |
+| Portable metadata over `Stat` and the Win32 types | [SYS-0006](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0006-system-stat.md), [SYS-0012](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0012-win32-opening-handles.md), [SYS-0017](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0017-win32-volume-information.md) |
 
 **Querying file information.** `GetFileInformationByHandle` and `GetFileInformationByHandleEx` provide file metadata on Windows: attributes, file identifiers, alignment, compression, remote protocol details, alternate data streams, and directory enumeration. A future proposal should nest those information classes and their associated types in `Win32`.
 
 **Setting file information.** `SetFileInformationByHandle` is the natural companion and reaches semantics that have no `FileDescriptor` spelling at all, such as `FILE_DISPOSITION_POSIX_SEMANTICS` and `FILE_RENAME_POSIX_SEMANTICS`. It should follow once the query side has settled the shape of the information-class types.
 
-**Security descriptors.** `GetSecurityInfo`, `SetSecurityInfo`, ACLs, and SIDs reach beyond the file system. They're the Windows analog of `FilePermissions` and `UserID`, and are large enough to be their own effort. That effort would build on the `Win32.SecurityDescriptor` that [SYS-0012](0012-win32-opening-handles.md) introduces.
+**Security descriptors.** `GetSecurityInfo`, `SetSecurityInfo`, ACLs, and SIDs reach beyond the file system. They're the Windows analog of `FilePermissions` and `UserID`, and are large enough to be their own effort. That effort would build on the `Win32.SecurityDescriptor` that [SYS-0012](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0012-win32-opening-handles.md) introduces.
 
 ### `HResult` and `NTStatus`
 
