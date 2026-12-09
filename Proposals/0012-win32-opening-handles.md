@@ -173,9 +173,8 @@ extension Win32 {
   ///
   /// - Warning: If you own the handle, call ``close()`` or ``closeAfter(_:)``
   ///   exactly once to avoid leaking it, and don't use any copy afterward.
-  ///   Windows reuses handle values, so a stale copy can name a different
-  ///   object. Prefer ``Win32/DirectoryHandle`` when its ownership model fits
-  ///   your use case.
+  ///   Prefer ``Win32/DirectoryHandle`` when its ownership model fits your
+  ///   use case.
   ///
   /// The corresponding C type is `HANDLE`.
   @frozen @unsafe
