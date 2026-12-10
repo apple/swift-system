@@ -8,12 +8,19 @@ See https://swift.org/LICENSE.txt for license information
 #]]
 
 add_library(CSystemStatFS INTERFACE)
-target_include_directories(CSystemStatFS INTERFACE
-  "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>"
-  $<INSTALL_INTERFACE:include/CSystemStatFS>)
+if(SWIFT_SYSTEM_PRIVATE_MODULE_NAME)
+  _swift_system_private_c_module(CSystemStatFS dir
+    MODULE_MAP ${CMAKE_CURRENT_SOURCE_DIR}/module.modulemap
+    FILES CSystemStatFS.h)
+  target_include_directories(CSystemStatFS INTERFACE "$<BUILD_INTERFACE:${dir}>")
+else()
+  target_include_directories(CSystemStatFS INTERFACE
+    "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>"
+    $<INSTALL_INTERFACE:include/CSystemStatFS>)
 
-install(FILES
-  CSystemStatFS.h
-  module.modulemap
-  DESTINATION include/CSystemStatFS)
+  install(FILES
+    CSystemStatFS.h
+    module.modulemap
+    DESTINATION include/CSystemStatFS)
+endif()
 set_property(GLOBAL APPEND PROPERTY SWIFT_SYSTEM_EXPORTS CSystemStatFS)
