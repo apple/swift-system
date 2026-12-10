@@ -114,7 +114,7 @@ We maintain separate branches for each active minor version of the package:
 | swift-system 1.6.x | release/1.6.0 |
 | swift-system 1.7.x | release/1.7.0 |
 | swift-system 1.8.x | release/1.8.x |
-| swift-system 1.9.x (unreleased) | release/1.9.x |
+| swift-system 1.9.x | release/1.9.x |
 
 Changes must land on the branch corresponding to the earliest release that they will need to ship on. They are periodically propagated to subsequent branches, in the following direction:
 
