@@ -43,11 +43,11 @@ module_dir=$(dirname "$library")
 c_module_dir=$(dirname "$module_dir")
 
 # 1. Symbols. ELF marks weak symbols by type; Mach-O needs --no-weak.
-nm_flags="-g --defined-only"
+nm_flags=(-g --defined-only)
 if "$nm" --help 2>&1 | grep -q -e '--no-weak'; then
-  nm_flags="$nm_flags --no-weak"
+  nm_flags+=(--no-weak)
 fi
-"$nm" $nm_flags "$library" | awk 'NF == 3 && $2 !~ /^[VvWw]$/ { print $3 }' \
+"$nm" "${nm_flags[@]}" "$library" | awk 'NF == 3 && $2 !~ /^[VvWw]$/ { print $3 }' \
   | sort -u > "$work/symbols"
 if [ ! -s "$work/symbols" ]; then
   echo "error: $nm found no symbols in $library" >&2
