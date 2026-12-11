@@ -102,6 +102,21 @@ jobs:
       - name: Build Project with CMake
         shell: bash
         run: cmake --build build
+      - name: Build Private Module with CMake
+        shell: bash
+        run: |
+          cmake -G 'Ninja' -B build-private -S . -DCMAKE_C_COMPILER=clang -DCMAKE_Swift_COMPILER=swiftc -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=NO -DSWIFT_SYSTEM_PRIVATE_MODULE_NAME=_PrivateSystem -DSWIFT_SYSTEM_PRIVATE_MODULE_CLIENTS=PrivateSystemClient -DSWIFT_SYSTEM_NAME=linux-static
+          cmake --build build-private
+          cmake --install build-private --prefix /tmp/private-system
+          test -f /tmp/private-system/lib/swift_static/linux-static/lib_PrivateSystem.a
+      - name: Check Private Module
+        shell: bash
+        run: Tests/PrivateModule/check.sh /tmp/private-system _PrivateSystem build
+      - name: Build and Check Private Module without CMake
+        shell: bash
+        run: |
+          Tests/PrivateModule/build-without-cmake.sh /tmp/private-system-swiftc _PrivateSystem PrivateSystemClient
+          Tests/PrivateModule/check.sh /tmp/private-system-swiftc _PrivateSystem build
 
   soundness:
     name: Soundness

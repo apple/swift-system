@@ -16,5 +16,6 @@ The script checks the hash and makes only these changes:
 
 - Prefixes identifiers with `swift_` or `SWIFT_` and renames the include guard, so these definitions can't clash with another copy such as `<linux/io_uring.h>` in a different Clang module.
 - Replaces the `#include`s with a prefixed `__kernel_timespec` and writes kernel types such as `__u64` as plain C types (`unsigned long long`), so `CSystemIOUring` builds without Linux UAPI headers (as required for the static Linux Swift SDK).
+- Adds `#pragma GCC system_header` so builds that pass `-Werror=gnu` (such as the Swift compiler's) accept its zero-length arrays.
 
 `IORing` checks what the running kernel supports, not what the build's Linux headers define. For example, `registerFileSlots(count:)` throws `ENOTSUP` before Linux 5.15. `Sources/CSystem/shims.c` uses `_Static_assert` to check the struct sizes and offsets `IORing` relies on.

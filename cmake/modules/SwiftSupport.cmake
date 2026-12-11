@@ -58,10 +58,12 @@ endfunction()
 #   get_swift_host_os(result_var_name)
 #
 #
-# Sets ${result_var_name} with the converted OS name derived from
-# CMAKE_SYSTEM_NAME.
+# Sets ${result_var_name} to SWIFT_SYSTEM_NAME if it's set, or else to the
+# converted OS name derived from CMAKE_SYSTEM_NAME.
 function(get_swift_host_os result_var_name)
-  if(CMAKE_SYSTEM_NAME STREQUAL Darwin)
+  if(SWIFT_SYSTEM_NAME)
+    set(${result_var_name} ${SWIFT_SYSTEM_NAME} PARENT_SCOPE)
+  elseif(CMAKE_SYSTEM_NAME STREQUAL Darwin)
     set(${result_var_name} macosx PARENT_SCOPE)
   else()
     string(TOLOWER ${CMAKE_SYSTEM_NAME} cmake_system_name_lc)
@@ -101,7 +103,18 @@ function(_install_target module)
     set(swift swift)
   endif()
 
-  install(TARGETS ${module})
+  if(SWIFT_SYSTEM_PRIVATE_MODULE_NAME)
+    # Next to the toolchain's runtime libraries, which are always under lib.
+    set(libdir lib)
+    set(swift ${SWIFT_SYSTEM_PRIVATE_RESOURCE_DIR})
+    # Only static clients' clients need the library.
+    if(swift STREQUAL swift_static)
+      install(TARGETS ${module} ARCHIVE DESTINATION ${libdir}/${swift}/${swift_os})
+    endif()
+  else()
+    set(libdir ${CMAKE_INSTALL_LIBDIR})
+    install(TARGETS ${module})
+  endif()
   if(type STREQUAL EXECUTABLE)
     return()
   endif()
@@ -112,9 +125,35 @@ function(_install_target module)
   endif()
 
   install(FILES $<TARGET_PROPERTY:${module},Swift_MODULE_DIRECTORY>/${module_name}.swiftdoc
-    DESTINATION ${CMAKE_INSTALL_LIBDIR}/${swift}/${swift_os}/${module_name}.swiftmodule
+    DESTINATION ${libdir}/${swift}/${swift_os}/${module_name}.swiftmodule
     RENAME ${Swift_MODULE_TRIPLE}.swiftdoc)
   install(FILES $<TARGET_PROPERTY:${module},Swift_MODULE_DIRECTORY>/${module_name}.swiftmodule
-    DESTINATION ${CMAKE_INSTALL_LIBDIR}/${swift}/${swift_os}/${module_name}.swiftmodule
+    DESTINATION ${libdir}/${swift}/${swift_os}/${module_name}.swiftmodule
     RENAME ${Swift_MODULE_TRIPLE}.swiftmodule)
+endfunction()
+
+# Copies a C module into ${PROJECT_BINARY_DIR}/include/<private name><module>
+# with its module names prefixed, and installs that directory. Sets dir_var to
+# the directory.
+#
+# Usage:
+#   _swift_system_private_c_module(module dir_var
+#     MODULE_MAP path FILES path...)
+function(_swift_system_private_c_module module dir_var)
+  cmake_parse_arguments(ARG "" "MODULE_MAP" "FILES" ${ARGN})
+  set(name ${SWIFT_SYSTEM_PRIVATE_MODULE_NAME})
+  set(dir ${PROJECT_BINARY_DIR}/include/${name}${module})
+
+  foreach(path IN LISTS ARG_FILES)
+    get_filename_component(file ${path} NAME)
+    configure_file(${path} ${dir}/${file} COPYONLY)
+  endforeach()
+
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${ARG_MODULE_MAP})
+  file(READ ${ARG_MODULE_MAP} contents)
+  string(REGEX REPLACE "(^|\n)module " "\\1module ${name}" contents "${contents}")
+  file(CONFIGURE OUTPUT ${dir}/module.modulemap CONTENT "${contents}" @ONLY)
+  install(DIRECTORY ${dir} DESTINATION lib/${SWIFT_SYSTEM_PRIVATE_RESOURCE_DIR})
+
+  set(${dir_var} ${dir} PARENT_SCOPE)
 endfunction()

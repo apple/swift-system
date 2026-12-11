@@ -13,6 +13,30 @@ project(SwiftSystem
 
 include(GNUInstallDirs)
 
+set(SWIFT_SYSTEM_PRIVATE_MODULE_NAME "" CACHE STRING
+  "Build a private copy of System with this module name (see Documentation/PrivateModule.md)")
+set(SWIFT_SYSTEM_PRIVATE_MODULE_CLIENTS "" CACHE STRING
+  "Modules allowed to import the private copy")
+if(SWIFT_SYSTEM_PRIVATE_MODULE_NAME)
+  if(SWIFT_SYSTEM_PRIVATE_MODULE_CLIENTS STREQUAL "")
+    message(FATAL_ERROR
+      "SWIFT_SYSTEM_PRIVATE_MODULE_CLIENTS must include at least one module")
+  endif()
+  if(SWIFT_SYSTEM_PRIVATE_MODULE_NAME MATCHES "^(System|SystemPackage)$")
+    message(FATAL_ERROR
+      "SWIFT_SYSTEM_PRIVATE_MODULE_NAME cannot be System or SystemPackage")
+  endif()
+
+  # The private copy is always static. BUILD_SHARED_LIBS just determines if
+  # it's installed at lib/swift or lib/swift_static.
+  if(BUILD_SHARED_LIBS)
+    set(SWIFT_SYSTEM_PRIVATE_RESOURCE_DIR swift)
+  else()
+    set(SWIFT_SYSTEM_PRIVATE_RESOURCE_DIR swift_static)
+  endif()
+  set(BUILD_SHARED_LIBS NO)
+endif()
+
 set(CMAKE_Swift_LANGUAGE_VERSION 6)
 
 list(APPEND CMAKE_MODULE_PATH ${PROJECT_SOURCE_DIR}/cmake/modules)
