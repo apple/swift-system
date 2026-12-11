@@ -185,7 +185,7 @@ internal var _EPROTONOSUPPORT: CInt { EPROTONOSUPPORT }
 @_alwaysEmitIntoClient
 internal var _ESOCKTNOSUPPORT: CInt {
 #if os(Windows)
-  return WSAESOCKTNOSUPPORT
+  return CInt(WSAESOCKTNOSUPPORT)
 #else
   return ESOCKTNOSUPPORT
 #endif
@@ -195,7 +195,7 @@ internal var _ESOCKTNOSUPPORT: CInt {
 @_alwaysEmitIntoClient
 internal var _ENOTSUP: CInt {
 #if os(Windows)
-  return WSAEOPNOTSUPP
+  return CInt(WSAEOPNOTSUPP)
 #else
   return ENOTSUP
 #endif
@@ -205,7 +205,7 @@ internal var _ENOTSUP: CInt {
 @_alwaysEmitIntoClient
 internal var _EPFNOSUPPORT: CInt {
 #if os(Windows)
-  return WSAEPFNOSUPPORT
+  return CInt(WSAEPFNOSUPPORT)
 #else
   return EPFNOSUPPORT
 #endif
@@ -249,7 +249,7 @@ internal var _ENOTCONN: CInt { ENOTCONN }
 @_alwaysEmitIntoClient
 internal var _ESHUTDOWN: CInt {
 #if os(Windows)
-  return WSAESHUTDOWN
+  return CInt(WSAESHUTDOWN)
 #else
   return ESHUTDOWN
 #endif
@@ -258,7 +258,7 @@ internal var _ESHUTDOWN: CInt {
 @_alwaysEmitIntoClient
 internal var _ETOOMANYREFS: CInt {
 #if os(Windows)
-  return WSAETOOMANYREFS
+  return CInt(WSAETOOMANYREFS)
 #else
   return ETOOMANYREFS
 #endif
@@ -281,7 +281,7 @@ internal var _ENAMETOOLONG: CInt { ENAMETOOLONG }
 @_alwaysEmitIntoClient
 internal var _EHOSTDOWN: CInt {
 #if os(Windows)
-  return WSAEHOSTDOWN
+  return CInt(WSAEHOSTDOWN)
 #else
   return EHOSTDOWN
 #endif
@@ -303,7 +303,7 @@ internal var _EPROCLIM: CInt { EPROCLIM }
 @_alwaysEmitIntoClient
 internal var _EUSERS: CInt {
 #if os(Windows)
-  return WSAEUSERS
+  return CInt(WSAEUSERS)
 #else
   return EUSERS
 #endif
@@ -313,7 +313,7 @@ internal var _EUSERS: CInt {
 @_alwaysEmitIntoClient
 internal var _EDQUOT: CInt {
 #if os(Windows)
-  return WSAEDQUOT
+  return CInt(WSAEDQUOT)
 #else
   return EDQUOT
 #endif
@@ -322,7 +322,7 @@ internal var _EDQUOT: CInt {
 @_alwaysEmitIntoClient
 internal var _ESTALE: CInt {
 #if os(Windows)
-  return WSAESTALE
+  return CInt(WSAESTALE)
 #else
   return ESTALE
 #endif
@@ -332,7 +332,7 @@ internal var _ESTALE: CInt {
 @_alwaysEmitIntoClient
 internal var _EREMOTE: CInt {
 #if os(Windows)
-  return WSAEREMOTE
+  return CInt(WSAEREMOTE)
 #else
   return EREMOTE
 #endif
