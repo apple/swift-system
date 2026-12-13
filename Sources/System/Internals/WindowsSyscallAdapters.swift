@@ -15,6 +15,11 @@ import Synchronization
 
 private let _umask = Atomic<CInterop.Mode>(0o22)
 
+// The CRT's `off_t` is a 32-bit `long`, so a file offset of 2 GiB or more
+// would trap converting to it. Every file offset here is 64-bit instead, as
+// the `_lseeki64` and `OVERLAPPED` calls below take.
+internal typealias off_t = Int64
+
 @inline(__always)
 func umask(
   _ mode: CInterop.Mode
@@ -118,13 +123,6 @@ internal func write(
   _ fd: Int32, _ buf: UnsafeRawPointer!, _ nbyte: Int
 ) -> Int {
   Int(_write(fd, buf, numericCast(nbyte)))
-}
-
-@inline(__always)
-internal func lseek(
-  _ fd: Int32, _ off: off_t, _ whence: Int32
-) -> off_t {
-  _lseek(fd, off, whence)
 }
 
 @inline(__always)
