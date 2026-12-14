@@ -24,6 +24,9 @@ import Glibc
 import Musl
 #elseif canImport(WASILibc)
 import WASILibc
+#if _runtime(_multithreaded)
+import wasi_pthread
+#endif
 #elseif canImport(Android)
 import Android
 #else

@@ -23,6 +23,9 @@ end = header.index("#ifdef __cplusplus", start)
 header = header[:start] + """// Adapted by Utilities/vendor-liburing.py, see Utilities/README-liburing.md.
 // Swift System uses the MIT option for its license, see LICENSE-liburing.txt.
 
+// Silence warnings about the GNU extensions below.
+#pragma GCC system_header
+
 struct swift_io_uring_kernel_timespec {
     long long tv_sec;
     long long tv_nsec;

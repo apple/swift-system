@@ -94,5 +94,21 @@ if(CMAKE_SYSTEM_NAME IN_LIST SWIFT_SYSTEM_APPLE_PLATFORMS)
   target_compile_definitions(SystemPackage PRIVATE SYSTEM_PACKAGE_DARWIN)
 endif()
 
+if(SWIFT_SYSTEM_PRIVATE_MODULE_NAME)
+  set(name ${SWIFT_SYSTEM_PRIVATE_MODULE_NAME})
+  add_library(${name} ALIAS SystemPackage)
+  set_target_properties(SystemPackage PROPERTIES
+    Swift_MODULE_NAME ${name}
+    OUTPUT_NAME ${name})
+  foreach(module CSystem CSystemIOUring CSystemStatFS)
+    target_compile_options(SystemPackage PRIVATE
+      "SHELL:-module-alias ${module}=${name}${module}")
+  endforeach()
+  foreach(client IN LISTS SWIFT_SYSTEM_PRIVATE_MODULE_CLIENTS)
+    target_compile_options(SystemPackage PRIVATE
+      "SHELL:-Xfrontend -allowable-client -Xfrontend ${client}")
+  endforeach()
+endif()
+
 _install_target(SystemPackage)
 set_property(GLOBAL APPEND PROPERTY SWIFT_SYSTEM_EXPORTS SystemPackage)
