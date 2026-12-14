@@ -444,6 +444,7 @@ extension FilePath {
   ///     path.removePrefix("/usr/local") // true, path is "bin"
   public mutating func removePrefix(_ prefix: FilePath) -> Bool {
     defer { _invariantCheck() }
+    guard !prefix.isEmpty else { return true }
     // FIXME: Should Windows have more nuanced semantics?
     guard root == prefix.root else { return false }
     let (tail, remainder) = _dropCommonPrefix(components, prefix.components)

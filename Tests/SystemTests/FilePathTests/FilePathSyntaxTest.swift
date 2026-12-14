@@ -828,6 +828,16 @@ final class FilePathSyntaxTest: XCTestCase {
     }
   }
 
+  func testRemoveEmptyPrefix() {
+    let paths: [FilePath] = ["/usr/bin/ls", "/", "usr/bin/ls", ""]
+    for original in paths {
+      var path = original
+      XCTAssertTrue(path.starts(with: ""))
+      XCTAssertTrue(path.removePrefix(""), "Removing an empty prefix from '\(original)'")
+      XCTAssertEqual(path, original)
+    }
+  }
+
   func testLexicallyRelative() {
     let path: FilePath = "/usr/local/bin"
     XCTAssert(path.lexicallyRelative(toBase: "/usr/local") == "bin")
