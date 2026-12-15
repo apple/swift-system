@@ -46,4 +46,46 @@ final class TemporaryPathTest: XCTestCase {
       XCTAssertEqual(error as! Errno, Errno.noSuchFileOrDirectory)
     }
   }
+
+  func testCleanupNestedDirectories() throws {
+    var rootDir: FilePath? = nil
+    var nestedFile: FilePath? = nil
+
+    try withTemporaryFilePath(basename: "test-nested") { path in
+      rootDir = path
+      let subDir = path.appending("sub")
+      let deepDir = subDir.appending("deep")
+      subDir.withPlatformString {
+        XCTAssertEqual(system_mkdir($0, 0o700), 0)
+      }
+      deepDir.withPlatformString {
+        XCTAssertEqual(system_mkdir($0, 0o700), 0)
+      }
+
+      for filePath in [
+        path.appending("file.txt"),
+        subDir.appending("file.txt"),
+        deepDir.appending("nested.txt"),
+      ] {
+        let fd = try FileDescriptor.open(
+          filePath, .readWrite,
+          options: [.create, .truncate],
+          permissions: .ownerReadWrite
+        )
+        _ = try fd.closeAfter {
+          try fd.writeAll("Hello".utf8)
+        }
+      }
+      nestedFile = deepDir.appending("nested.txt")
+    }
+
+    XCTAssertThrowsError(try FileDescriptor.open(nestedFile!, .readOnly)) { error in
+      XCTAssertEqual(error as! Errno, Errno.noSuchFileOrDirectory)
+    }
+    #if !os(Windows)
+    XCTAssertThrowsError(try FileDescriptor.open(rootDir!, .readOnly, options: .directory)) { error in
+      XCTAssertEqual(error as! Errno, Errno.noSuchFileOrDirectory)
+    }
+    #endif
+  }
 }

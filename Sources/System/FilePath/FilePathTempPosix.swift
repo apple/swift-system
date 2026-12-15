@@ -47,13 +47,7 @@ internal func _recursiveRemove(
     try? dirfd.close()
   }
 
-  let dot: (CInterop.PlatformChar, CInterop.PlatformChar) = (46, 0)
-  try withUnsafeBytes(of: dot) {
-    try recursiveRemove(
-      in: dirfd.rawValue,
-      name: $0.assumingMemoryBound(to: CInterop.PlatformChar.self).baseAddress!
-    )
-  }
+  try recursiveRemoveContents(of: dirfd.rawValue)
 
   try path.withPlatformString {
     if system_rmdir($0) != 0 {
@@ -75,31 +69,38 @@ internal func _recursiveRemove(
 fileprivate func impl_opendirat(
   _ dirfd: CInt,
   _ name: UnsafePointer<CInterop.PlatformChar>
-) -> system_DIRPtr? {
+) throws -> system_DIRPtr {
   let fd = system_openat(dirfd, name,
                          FileDescriptor.AccessMode.readOnly.rawValue
                            | FileDescriptor.OpenOptions.directory.rawValue)
   if fd < 0 {
-    return nil
+    throw Errno.current
   }
-  return system_fdopendir(fd)
+  guard let dir = system_fdopendir(fd) else {
+    let err = Errno.current
+    try? FileDescriptor(rawValue: fd).close()
+    throw err
+  }
+  return dir
 }
 
 /// Invoke a closure for each file within a particular directory.
 ///
 /// - Parameters:
-///   - dirfd: The parent of the directory to be enumerated.
-///   - subdir: The subdirectory to be enumerated.
+///   - dirfd: An open file descriptor for the directory to be enumerated.
 ///   - body: The closure that will be invoked.
 ///
 /// We skip the `.` and `..` pseudo-entries.
 fileprivate func forEachFile(
   in dirfd: CInt,
-  subdir: UnsafePointer<CInterop.PlatformChar>,
   _ body: (system_dirent) throws -> ()
 ) throws {
-  guard let dir = impl_opendirat(dirfd, subdir) else {
-    throw Errno.current
+  let dot: (CInterop.PlatformChar, CInterop.PlatformChar) = (46, 0)
+  let dir = try withUnsafeBytes(of: dot) {
+    try impl_opendirat(
+      dirfd,
+      $0.assumingMemoryBound(to: CInterop.PlatformChar.self).baseAddress!
+    )
   }
   defer {
     _ = system_closedir(dir)
@@ -121,29 +122,36 @@ fileprivate func forEachFile(
 /// Delete the entire contents of a directory, including its subdirectories.
 ///
 /// - Parameters:
-///   - dirfd: The parent of the directory to be removed.
-///   - name: The name of the directory to be removed.
+///   - dirfd: An open file descriptor for the directory whose contents are removed.
 ///
-/// Removes a directory completely, including all of its contents.
-fileprivate func recursiveRemove(
-  in dirfd: CInt,
-  name: UnsafePointer<CInterop.PlatformChar>
+/// Removes all files and subdirectories inside `dirfd`.
+fileprivate func recursiveRemoveContents(
+  of dirfd: CInt
 ) throws {
   // First, deal with subdirectories
-  try forEachFile(in: dirfd, subdir: name) { dirent in
+  try forEachFile(in: dirfd) { dirent in
     if dirent.d_type == SYSTEM_DT_DIR {
       try withUnsafeBytes(of: dirent.d_name) {
-        try recursiveRemove(
-          in: dirfd,
-          name: $0.assumingMemoryBound(to: CInterop.PlatformChar.self)
-            .baseAddress!
+        let subfd = system_openat(
+          dirfd,
+          $0.assumingMemoryBound(to: CInterop.PlatformChar.self).baseAddress!,
+          FileDescriptor.AccessMode.readOnly.rawValue
+            | FileDescriptor.OpenOptions.directory.rawValue
         )
+        if subfd < 0 {
+          throw Errno.current
+        }
+        let subdir = FileDescriptor(rawValue: subfd)
+        defer {
+          try? subdir.close()
+        }
+        try recursiveRemoveContents(of: subdir.rawValue)
       }
     }
   }
 
   // Now delete the contents of this directory
-  try forEachFile(in: dirfd, subdir: name) { dirent in
+  try forEachFile(in: dirfd) { dirent in
     let flag: CInt
 
     if dirent.d_type == SYSTEM_DT_DIR {
