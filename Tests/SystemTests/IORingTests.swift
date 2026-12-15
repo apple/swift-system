@@ -5,6 +5,7 @@ import XCTest
 import CSystem // for eventfd and csystem_io_uring_setup
 import CSystemIOUring
 import Dispatch // for the delayed writer in testBlockingConsumeCompletionsCountsAlreadyConsumed
+import Synchronization
 #if canImport(Glibc)
 import Glibc // for errno
 #elseif canImport(Musl)
@@ -893,6 +894,78 @@ final class IORingTests: XCTestCase {
         try ring.unregisterBuffers()
         XCTAssertTrue(ring.registeredBuffers.isEmpty)
         XCTAssertEqual(try ring.registerBuffers(buffer).count, 1)
+    }
+
+    func testRingIndexWraparound() {
+        let sqHead = UnsafeMutablePointer<Atomic<UInt32>>.allocate(capacity: 1)
+        let sqTail = UnsafeMutablePointer<Atomic<UInt32>>.allocate(capacity: 1)
+        let sqFlags = UnsafeMutablePointer<Atomic<UInt32>>.allocate(capacity: 1)
+        sqHead.initialize(to: Atomic<UInt32>(UInt32.max))
+        sqTail.initialize(to: Atomic<UInt32>(UInt32.max))
+        sqFlags.initialize(to: Atomic<UInt32>(0))
+        defer {
+            sqHead.deinitialize(count: 1)
+            sqHead.deallocate()
+            sqTail.deinitialize(count: 1)
+            sqTail.deallocate()
+            sqFlags.deinitialize(count: 1)
+            sqFlags.deallocate()
+        }
+
+        let array = UnsafeMutableBufferPointer<UInt32>.allocate(capacity: 4)
+        let sqes = UnsafeMutableBufferPointer<swift_io_uring_sqe>.allocate(capacity: 4)
+        defer {
+            array.deallocate()
+            sqes.deallocate()
+        }
+
+        var sqRing = SQRing(
+            kernelHead: UnsafePointer(sqHead),
+            kernelTail: UnsafePointer(sqTail),
+            userTail: UInt32.max,
+            ringMask: 3,
+            flags: UnsafePointer(sqFlags),
+            array: array
+        )
+
+        XCTAssertEqual(_getSubmissionQueueCount(ring: sqRing), 0)
+        XCTAssertEqual(_getRemainingSubmissionQueueCapacity(ring: sqRing), 4)
+
+        // First entry wraps userTail from UInt32.max to 0 while kernelHead stays at UInt32.max.
+        XCTAssertNotNil(_getSubmissionEntry(ring: &sqRing, submissionQueueEntries: sqes))
+        XCTAssertEqual(sqRing.userTail, 0)
+        XCTAssertEqual(_getSubmissionQueueCount(ring: sqRing), 1)
+        XCTAssertEqual(_getRemainingSubmissionQueueCapacity(ring: sqRing), 3)
+
+        // Fill remaining 3 slots across the wraparound boundary, then verify full ring returns nil.
+        for expectedTail: UInt32 in 1...3 {
+            XCTAssertNotNil(_getSubmissionEntry(ring: &sqRing, submissionQueueEntries: sqes))
+            XCTAssertEqual(sqRing.userTail, expectedTail)
+        }
+        XCTAssertEqual(_getSubmissionQueueCount(ring: sqRing), 4)
+        XCTAssertEqual(_getRemainingSubmissionQueueCapacity(ring: sqRing), 0)
+        XCTAssertNil(_getSubmissionEntry(ring: &sqRing, submissionQueueEntries: sqes))
+
+        // Verify CQRing unconsumed count across wraparound (head = UInt32.max - 1, tail = 1 => 3 entries).
+        let cqHead = UnsafeMutablePointer<Atomic<UInt32>>.allocate(capacity: 1)
+        let cqTail = UnsafeMutablePointer<Atomic<UInt32>>.allocate(capacity: 1)
+        cqHead.initialize(to: Atomic<UInt32>(UInt32.max - 1))
+        cqTail.initialize(to: Atomic<UInt32>(1))
+        defer {
+            cqHead.deinitialize(count: 1)
+            cqHead.deallocate()
+            cqTail.deinitialize(count: 1)
+            cqTail.deallocate()
+        }
+        let cqes = UnsafeMutableBufferPointer<swift_io_uring_cqe>.allocate(capacity: 4)
+        defer { cqes.deallocate() }
+        let cqRing = CQRing(
+            kernelHead: UnsafePointer(cqHead),
+            kernelTail: UnsafePointer(cqTail),
+            ringMask: 3,
+            cqes: UnsafeBufferPointer(cqes)
+        )
+        XCTAssertEqual(_getUnconsumedCompletionCount(ring: cqRing), 3)
     }
 }
 #endif // os(Linux)
