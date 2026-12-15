@@ -171,7 +171,7 @@ internal func _submitRequests(ring: borrowing SQRing, ringDescriptor: Int32) thr
 
 @inlinable
 internal func _getSubmissionQueueCount(ring: borrowing SQRing) -> UInt32 {
-    return ring.userTail - ring.kernelHead.pointee.load(ordering: .acquiring)
+    return ring.userTail &- ring.kernelHead.pointee.load(ordering: .acquiring)
 }
 
 @inlinable
@@ -182,7 +182,7 @@ internal func _getRemainingSubmissionQueueCapacity(ring: borrowing SQRing) -> UI
 @inlinable
 internal func _getUnconsumedCompletionCount(ring: borrowing CQRing) -> UInt32 {
     return ring.kernelTail.pointee.load(ordering: .acquiring)
-        - ring.kernelHead.pointee.load(ordering: .acquiring)
+        &- ring.kernelHead.pointee.load(ordering: .acquiring)
 }
 
 @inlinable
@@ -204,7 +204,7 @@ internal func _getSubmissionEntry(
     let kernelHead: UInt32 = ring.kernelHead.pointee.load(ordering: .acquiring)
 
     // FEAT: 128-bit event support (not in MVP)
-    if next - kernelHead <= ring.array.count {
+    if next &- kernelHead <= ring.array.count {
         // let sqe =  &sq->sqes[(sq->sqe_tail & sq->ring_mask) << shift];
         let sqeIndex = Int(
             ring.userTail & ring.ringMask
