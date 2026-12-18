@@ -145,6 +145,24 @@ extension Win32 {
     ///   overlapped by default.
     public init?(rawValue: HANDLE)
 
+    /// Wraps a raw C handle without taking ownership of it.
+    ///
+    /// Returns `nil` if `rawValue` is `NULL` or `INVALID_HANDLE_VALUE`.
+    ///
+    /// - Warning: `rawValue` must be a synchronous handle. Do not pass a
+    ///   handle opened with `FILE_FLAG_OVERLAPPED` or a socket, which is
+    ///   overlapped by default.
+    public init?(rawValue: HANDLE?)
+
+    /// Wraps a raw C handle without taking ownership of it.
+    ///
+    /// Returns `nil` if `rawValue` is `NULL` or `INVALID_HANDLE_VALUE`.
+    ///
+    /// - Warning: `rawValue` must be a synchronous handle. Do not pass a
+    ///   handle opened with `FILE_FLAG_OVERLAPPED` or a socket, which is
+    ///   overlapped by default.
+    public init?(_ rawValue: HANDLE?)
+
     /// Closes this handle.
     ///
     /// The corresponding C function is `CloseHandle`.
@@ -174,7 +192,7 @@ After its handle closes, a stale copy can close or do I/O on whatever handle reu
 
 #### Two invalid sentinels
 
-`CreateFileW` reports failure as `INVALID_HANDLE_VALUE` (`(HANDLE)-1`), while most other handle-producing functions report failure as `NULL`. `NULL` is excluded since `rawValue` is a non-optional `HANDLE`. `init?(rawValue:)` also rejects `INVALID_HANDLE_VALUE`.
+`CreateFileW` reports failure as `INVALID_HANDLE_VALUE` (`(HANDLE)-1`), while most other handle-producing functions report failure as `NULL`. The initializers reject both. The `HANDLE?` overloads support Win32 functions that return `NULL` but import as returning `HANDLE!`, which would otherwise trap when unwrapped.
 
 > Note: The C runtime has a third sentinel, `_NO_CONSOLE_FILENO` (`(intptr_t)-2`). This is a CRT convention rather than a Win32 one, so it's filtered by `FileDescriptor.with(Unsafe)Win32HandleIfAvailable(_:)` in [SYS-0013](0013-win32-filedescriptor-bridging.md) instead.
 
@@ -184,7 +202,7 @@ The synchronous I/O in [SYS-0014](0014-win32-file-io.md) is not memory-safe on a
 
 Therefore, the file handle types must never be overlapped. [SYS-0012](0012-win32-opening-handles.md) rejects `FILE_FLAG_OVERLAPPED` on open, and [SYS-0013](0013-win32-filedescriptor-bridging.md)'s `FileDescriptor` bridging does not lend a handle if it's overlapped. A future asynchronous handle API should apply the flag implicitly like `Win32.DirectoryHandle` ([SYS-0012](0012-win32-opening-handles.md)) does with `FILE_FLAG_BACKUP_SEMANTICS`.
 
-`init(unsafelyAdopting:)` and `Win32.UnsafeFileHandle.init?(rawValue:)` do not check for the overlapped flag. They're `@unsafe` because the caller vouches that the handle is valid and synchronous (and owned in the case of adoption). The safe `FileDescriptor.with(Unsafe)Win32HandleIfAvailable(_:)` makes the check. Code that uses overlapped handles should keep them as `HANDLE` until an asynchronous type exists.
+`init(unsafelyAdopting:)` and `Win32.UnsafeFileHandle`'s initializers do not check for the overlapped flag. They're `@unsafe` because the caller vouches that the handle is valid and synchronous (and owned in the case of adoption). The safe `FileDescriptor.with(Unsafe)Win32HandleIfAvailable(_:)` makes the check. Code that uses overlapped handles should keep them as `HANDLE` until an asynchronous type exists.
 
 ### Conformances
 

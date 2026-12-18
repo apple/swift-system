@@ -31,8 +31,8 @@ private struct Pipe {
     guard CreatePipe(&read, &write, nil, 0) else {
       throw Win32Error(GetLastError())
     }
-    self.read = Win32.UnsafeFileHandle(rawValue: read!)!
-    self.write = Win32.UnsafeFileHandle(rawValue: write!)!
+    self.read = Win32.UnsafeFileHandle(read)!
+    self.write = Win32.UnsafeFileHandle(write)!
   }
 
   // Writes fail with `.noDataAvailable` once the read end closes. This checks
@@ -57,12 +57,27 @@ private struct Pipe {
 
 private struct BodyError: Error {}
 
+// Imported Win32 functions return `HANDLE!`.
+private func nullHandle() -> HANDLE! { nil }
+
 @Suite("Win32.UnsafeFileHandle")
 private struct UnsafeFileHandleTests {
 
   @available(System 199, *)
   @Test func rejectsInvalidHandleValue() {
     #expect(Win32.UnsafeFileHandle(rawValue: INVALID_HANDLE_VALUE) == nil)
+    #expect(Win32.UnsafeFileHandle(INVALID_HANDLE_VALUE) == nil)
+  }
+
+  @available(System 199, *)
+  @Test func rejectsNull() {
+    let optional: HANDLE? = nil
+    #expect(Win32.UnsafeFileHandle(rawValue: optional) == nil)
+    #expect(Win32.UnsafeFileHandle(optional) == nil)
+    let labeled = Win32.UnsafeFileHandle(rawValue: nullHandle())
+    #expect(labeled == nil)
+    let unlabeled = Win32.UnsafeFileHandle(nullHandle())
+    #expect(unlabeled == nil)
   }
 
   @available(System 199, *)

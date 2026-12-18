@@ -43,6 +43,31 @@ extension Win32 {
       guard rawValue != INVALID_HANDLE_VALUE else { return nil }
       self.rawValue = rawValue
     }
+
+    /// Wraps a raw C handle without taking ownership of it.
+    ///
+    /// Returns `nil` if `rawValue` is `NULL` or `INVALID_HANDLE_VALUE`.
+    ///
+    /// - Warning: `rawValue` must be a synchronous handle. Do not pass a
+    ///   handle opened with `FILE_FLAG_OVERLAPPED` or a socket, which is
+    ///   overlapped by default.
+    @_alwaysEmitIntoClient
+    public init?(rawValue: HANDLE?) {
+      guard let rawValue else { return nil }
+      self.init(rawValue: rawValue)
+    }
+
+    /// Wraps a raw C handle without taking ownership of it.
+    ///
+    /// Returns `nil` if `rawValue` is `NULL` or `INVALID_HANDLE_VALUE`.
+    ///
+    /// - Warning: `rawValue` must be a synchronous handle. Do not pass a
+    ///   handle opened with `FILE_FLAG_OVERLAPPED` or a socket, which is
+    ///   overlapped by default.
+    @_alwaysEmitIntoClient
+    public init?(_ rawValue: HANDLE?) {
+      self.init(rawValue: rawValue)
+    }
   }
 }
 
