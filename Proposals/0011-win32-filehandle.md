@@ -194,7 +194,7 @@ After its handle closes, a stale copy can close or do I/O on whatever handle reu
 
 `CreateFileW` reports failure as `INVALID_HANDLE_VALUE` (`(HANDLE)-1`), while most other handle-producing functions report failure as `NULL`. The initializers reject both. The `HANDLE?` overloads support Win32 functions that return `NULL` but import as returning `HANDLE!`, which would otherwise trap when unwrapped.
 
-> Note: The C runtime has a third sentinel, `_NO_CONSOLE_FILENO` (`(intptr_t)-2`). This is a CRT convention rather than a Win32 one, so it's filtered by `FileDescriptor.with(Unsafe)Win32HandleIfAvailable(_:)` in [SYS-0013](0013-win32-filedescriptor-bridging.md) instead.
+> Note: The C runtime has a third sentinel, `_NO_CONSOLE_FILENO` (`(intptr_t)-2`). This convention is introduced by the CRT layer. Accordingly, it will be filtered by `FileDescriptor.with(Unsafe)Win32HandleIfAvailable(_:)` in [SYS-0013](0013-win32-filedescriptor-bridging.md) rather than the `FileHandle` types.
 
 ### Synchronous handles only
 
