@@ -148,7 +148,7 @@ extern int csystem_posix_dup3(int fildes, int fildes2, int flag) {
 # endif
 
 extern int csystem_io_uring_setup(unsigned int entries,
-                                  struct io_uring_params *p) {
+                                  struct swift_io_uring_params *p) {
   return syscall(__NR_io_uring_setup, entries, p);
 }
 
@@ -170,4 +170,26 @@ extern int csystem_io_uring_register(int fd, unsigned int opcode, void *arg,
                                      unsigned int nr_args) {
   return syscall(__NR_io_uring_register, fd, opcode, arg, nr_args);
 }
+
+// IORing relies on the following kernel ABI:
+_Static_assert(sizeof(struct swift_io_uring_sqe) == 64, "sqe size");
+_Static_assert(offsetof(struct swift_io_uring_sqe, fd) == 4, "sqe->fd");
+_Static_assert(offsetof(struct swift_io_uring_sqe, off) == 8, "sqe->off");
+_Static_assert(offsetof(struct swift_io_uring_sqe, addr) == 16, "sqe->addr");
+_Static_assert(offsetof(struct swift_io_uring_sqe, len) == 24, "sqe->len");
+_Static_assert(offsetof(struct swift_io_uring_sqe, rw_flags) == 28, "sqe->rw_flags");
+_Static_assert(offsetof(struct swift_io_uring_sqe, user_data) == 32, "sqe->user_data");
+_Static_assert(offsetof(struct swift_io_uring_sqe, buf_index) == 40, "sqe->buf_index");
+_Static_assert(offsetof(struct swift_io_uring_sqe, file_index) == 44, "sqe->file_index");
+_Static_assert(sizeof(struct swift_io_uring_cqe) == 16, "cqe size");
+_Static_assert(offsetof(struct swift_io_uring_cqe, res) == 8, "cqe->res");
+_Static_assert(offsetof(struct swift_io_uring_cqe, flags) == 12, "cqe->flags");
+_Static_assert(sizeof(struct swift_io_uring_params) == 120, "params size");
+_Static_assert(offsetof(struct swift_io_uring_params, features) == 20, "params->features");
+_Static_assert(offsetof(struct swift_io_uring_params, sq_off) == 40, "params->sq_off");
+_Static_assert(offsetof(struct swift_io_uring_params, cq_off) == 80, "params->cq_off");
+_Static_assert(sizeof(struct swift_io_uring_getevents_arg) == 24, "getevents_arg size");
+_Static_assert(offsetof(struct swift_io_uring_getevents_arg, ts) == 16, "getevents_arg->ts");
+_Static_assert(sizeof(struct swift_io_uring_probe) == 16, "probe size");
+_Static_assert(sizeof(struct swift_io_uring_probe_op) == 8, "probe_op size");
 #endif // defined(__linux__) && !defined(__ANDROID__)

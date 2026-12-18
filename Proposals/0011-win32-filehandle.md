@@ -1,12 +1,12 @@
 # Noncopyable `Win32.FileHandle` and Copyable `Win32.UnsafeFileHandle`
 
-* Proposal: [SYS-0011](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0011-win32-filehandle.md)
+* Proposal: [SYS-0011](0011-win32-filehandle.md)
 * Author: [Jonathan Flat](https://github.com/jrflat)
 * Review Manager: TBD
 * Status: **Draft**
 * Implementation: TBD
 * Review: TBD
-* Depends on: [SYS-0010](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0010-win32-namespace-and-error.md)
+* Depends on: [SYS-0010](0010-win32-namespace-and-error.md)
 
 #### Revision history
 
@@ -15,7 +15,7 @@
 
 ## Introduction
 
-This proposal adds `Win32.FileHandle`, a noncopyable wrapper that owns a synchronous (non-overlapped) Windows `HANDLE`, and `Win32.UnsafeFileHandle`, a copyable wrapper that doesn't take ownership. `Win32.FileHandle` is behind an experimental package trait until the open questions about its `deinit` and `~Deinitable` are settled. `Win32.UnsafeFileHandle` is not experimental and does not require the trait. This proposal builds on the `Win32` namespace and `Win32Error` introduced in [SYS-0010](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0010-win32-namespace-and-error.md). Opening a handle is proposed in [SYS-0012](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0012-win32-opening-handles.md), and bridging with `FileDescriptor` in [SYS-0013](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0013-win32-filedescriptor-bridging.md).
+This proposal adds `Win32.FileHandle`, a noncopyable wrapper that owns a synchronous (non-overlapped) Windows `HANDLE`, and `Win32.UnsafeFileHandle`, a copyable wrapper that doesn't take ownership. `Win32.FileHandle` is behind an experimental package trait until the open questions about its `deinit` and `~Deinitable` are settled. `Win32.UnsafeFileHandle` is not experimental and does not require the trait. This proposal builds on the `Win32` namespace and `Win32Error` introduced in [SYS-0010](0010-win32-namespace-and-error.md). Opening a handle is proposed in [SYS-0012](0012-win32-opening-handles.md), and bridging with `FileDescriptor` in [SYS-0013](0013-win32-filedescriptor-bridging.md).
 
 ## Motivation
 
@@ -23,7 +23,7 @@ This proposal adds `Win32.FileHandle`, a noncopyable wrapper that owns a synchro
 
 A `HANDLE` is Windows' canonical representation of an open file, and the Win32 APIs in this series need a type for it. `FileDescriptor` is a POSIX abstraction, and on Windows it's a C runtime file descriptor layered over the handle. That works for a POSIX shim, but it has drawbacks. The CRT descriptor carries state of its own, including a translation mode. In text mode, the runtime rewrites bytes in transit, expanding `\n` to `\r\n` on write and collapsing it on read. Anything built on a descriptor inherits a translation setting that is invisible in System's APIs.
 
-The descriptor also leaks Windows semantics into portable-looking APIs: `FileDescriptor.read(fromAbsoluteOffset:into:)` moves the file pointer on Windows, unlike POSIX `pread` (see [SYS-0014](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0014-win32-file-io.md)).
+The descriptor also leaks Windows semantics into portable-looking APIs: `FileDescriptor.read(fromAbsoluteOffset:into:)` moves the file pointer on Windows, unlike POSIX `pread` (see [SYS-0014](0014-win32-file-io.md)).
 
 ### Noncopyable lifetime safety
 
@@ -115,7 +115,7 @@ Every handle gets one `CloseHandle` call, from an explicit `close()` or from `de
 
 `CloseHandle`'s documentation doesn't list failure conditions, but `NtClose` documents error statuses for 1) an invalid handle and 2) a handle that's protected from closing. Testing shows `CloseHandle` reports `.invalidHandle` for both cases. `Win32.FileHandle`'s ownership prevents this failure unless unsafe code closed the handle or set its protect-from-close flag. Therefore, `close()` and `deinit` trap if `CloseHandle` fails with `.invalidHandle`. (Note this can't catch cases where Windows has already reused the `HANDLE` value.)
 
-`CloseHandle` doesn't wait for the cache manager to write cached data to the device, so `close()` can't report such a failure. A client must call `flush()` ([SYS-0014](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0014-win32-file-io.md)) before closing if a write-back failure needs to be surfaced.
+`CloseHandle` doesn't wait for the cache manager to write cached data to the device, so `close()` can't report such a failure. A client must call `flush()` ([SYS-0014](0014-win32-file-io.md)) before closing if a write-back failure needs to be surfaced.
 
 `unsafeHandle` and `relinquish()` are `@unsafe` escape hatches from the ownership model. `unsafeHandle.rawValue` may be used with Win32 functions that borrow a handle and have no System wrapper yet.
 
@@ -188,19 +188,19 @@ extension Win32 {
 
 The handle operations in later proposals are declared on both types.
 
-`Win32.UnsafeFileHandle` is memory-unsafe because if you mishandle its lifetime, you could be using a copy (or a safe `Win32.FileHandle`) that now points to an overlapped handle. That then makes all of the read and write operations in [SYS-0014](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0014-win32-file-io.md) memory-unsafe since they can return while the kernel is still accessing the buffer. The type is therefore `@unsafe`, just like calling Win32 with a `HANDLE` directly. Its `close()` does not trap on `.invalidHandle` since a copyable type can't rule out a double close.
+After its handle closes, a stale copy can close or do I/O on whatever handle reuses the value, including one held by `Win32.FileHandle`. If Windows reuses the value for an overlapped handle, the synchronous I/O in [SYS-0014](0014-win32-file-io.md) is memory-unsafe. The type is therefore `@unsafe`, just like calling Win32 with a `HANDLE` directly. Its `close()` does not trap on `.invalidHandle` since a copyable type can't rule out a double close.
 
 #### Two invalid sentinels
 
 `CreateFileW` reports failure as `INVALID_HANDLE_VALUE` (`(HANDLE)-1`), while most other handle-producing functions report failure as `NULL`. The initializers reject both. The `HANDLE?` overloads support Win32 functions that return `NULL` but import as returning `HANDLE!`, which would otherwise trap when unwrapped.
 
-> Note: The C runtime has a third sentinel, `_NO_CONSOLE_FILENO` (`(intptr_t)-2`). This is a CRT convention rather than a Win32 one, so it's filtered by `FileDescriptor.with(Unsafe)Win32HandleIfAvailable(_:)` in [SYS-0013](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0013-win32-filedescriptor-bridging.md) instead.
+> Note: The C runtime has a third sentinel, `_NO_CONSOLE_FILENO` (`(intptr_t)-2`). This convention is introduced by the CRT layer. Accordingly, it will be filtered by `FileDescriptor.with(Unsafe)Win32HandleIfAvailable(_:)` in [SYS-0013](0013-win32-filedescriptor-bridging.md) rather than the `FileHandle` types.
 
 ### Synchronous handles only
 
-The synchronous I/O in [SYS-0014](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0014-win32-file-io.md) is not memory-safe on an overlapped handle: a transfer can report itself complete, or fail with `ERROR_IO_PENDING`, while the kernel is still writing into the span's memory.
+The synchronous I/O in [SYS-0014](0014-win32-file-io.md) is not memory-safe on an overlapped handle: a transfer can report itself complete, or fail with `ERROR_IO_PENDING`, while the kernel is still writing into the span's memory.
 
-Therefore, the file handle types must never be overlapped. [SYS-0012](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0012-win32-opening-handles.md) rejects `FILE_FLAG_OVERLAPPED` on open, and [SYS-0013](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0013-win32-filedescriptor-bridging.md)'s `FileDescriptor` bridging does not lend a handle if it's overlapped. A future asynchronous handle API should apply the flag implicitly like `Win32.DirectoryHandle` ([SYS-0012](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0012-win32-opening-handles.md)) does with `FILE_FLAG_BACKUP_SEMANTICS`.
+Therefore, the file handle types must never be overlapped. [SYS-0012](0012-win32-opening-handles.md) rejects `FILE_FLAG_OVERLAPPED` on open, and [SYS-0013](0013-win32-filedescriptor-bridging.md)'s `FileDescriptor` bridging does not lend a handle if it's overlapped. A future asynchronous handle API should apply the flag implicitly like `Win32.DirectoryHandle` ([SYS-0012](0012-win32-opening-handles.md)) does with `FILE_FLAG_BACKUP_SEMANTICS`.
 
 `init(unsafelyAdopting:)` and `Win32.UnsafeFileHandle`'s initializers do not check for the overlapped flag. They're `@unsafe` because the caller vouches that the handle is valid and synchronous (and owned in the case of adoption). The safe `FileDescriptor.with(Unsafe)Win32HandleIfAvailable(_:)` makes the check. Code that uses overlapped handles should keep them as `HANDLE` until an asynchronous type exists.
 
@@ -222,9 +222,9 @@ This proposal is additive and ABI-compatible with existing code.
 
 ## Future directions
 
-[SYS-0010](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0010-win32-namespace-and-error.md) lists the rest of this series and the stages that could follow it.
+[SYS-0010](0010-win32-namespace-and-error.md) lists the rest of this series and the stages that could follow it.
 
-* **Asynchronous I/O.** An overlapped handle could get its own type as **Synchronous handles only** describes, with async versions of the I/O in [SYS-0014](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0014-win32-file-io.md).
+* **Asynchronous I/O.** An overlapped handle could get its own type as **Synchronous handles only** describes, with async versions of the I/O in [SYS-0014](0014-win32-file-io.md).
 * **A borrowed handle type.** A copyable, nonescapable handle view would let an API accept any handle kind, and could safely represent handles no Swift value owns. Owners could lend one through a closure, like `withBorrowedHandle(_:)`. A `borrowedHandle` property is blocked as of Swift 6.4, since an owned `let handle` that has been viewed can't be consumed with `handle.close()` afterward, even after the view's last use.
 * **Opt-in close checking.** If Swift adds must-consume types, a wrapper could make a forgotten `close()` a compile error. Until then, an application that wants every close to be explicit can wrap `Win32.FileHandle` in a type whose `deinit` traps.
 
@@ -273,7 +273,7 @@ Rejected because:
 
 Rejected because:
 
-* Noncopyable ownership already guarantees that, so the scoped forms only add more API surface (a `withOpen` per opening function in [SYS-0012](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0012-win32-opening-handles.md), each restating its parameters and doc comment).
+* Noncopyable ownership already guarantees that, so the scoped forms only add more API surface (a `withOpen` per opening function in [SYS-0012](0012-win32-opening-handles.md), each restating its parameters and doc comment).
 * Typed throws would then double that surface with the overload pattern. Separate statements already give each call its own error type.
 
 `Win32.UnsafeFileHandle` still gets `closeAfter(_:)`, like `FileDescriptor.closeAfter(_:)`, since a copyable type has no ownership to guarantee the close.
