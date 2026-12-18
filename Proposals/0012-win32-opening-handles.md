@@ -1,12 +1,12 @@
 # Opening Files and Directories as `Win32` Handles
 
-* Proposal: [SYS-0012](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0012-win32-opening-handles.md)
+* Proposal: [SYS-0012](0012-win32-opening-handles.md)
 * Author: [Jonathan Flat](https://github.com/jrflat)
 * Review Manager: TBD
 * Status: **Draft**
 * Implementation: TBD
 * Review: TBD
-* Depends on: [SYS-0010](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0010-win32-namespace-and-error.md), [SYS-0011](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0011-win32-filehandle.md)
+* Depends on: [SYS-0010](0010-win32-namespace-and-error.md), [SYS-0011](0011-win32-filehandle.md)
 
 #### Revision history
 
@@ -15,7 +15,7 @@
 
 ## Introduction
 
-This proposal adds opening, duplication, reopening, and inheritance control to `Win32.FileHandle` and `Win32.UnsafeFileHandle` ([SYS-0011](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0011-win32-filehandle.md)), as well as new `Win32.DirectoryHandle` and `Win32.UnsafeDirectoryHandle` types for directories.
+This proposal adds opening, duplication, reopening, and inheritance control to `Win32.FileHandle` and `Win32.UnsafeFileHandle` ([SYS-0011](0011-win32-filehandle.md)), as well as new `Win32.DirectoryHandle` and `Win32.UnsafeDirectoryHandle` types for directories.
 
 ## Motivation
 
@@ -467,7 +467,7 @@ Everything here sits behind `#if os(Windows)`, so cross-platform callers must gu
 
 ## Future directions
 
-[SYS-0010](https://github.com/jrflat/swift-system/blob/win32-file-api-proposal-series/Proposals/0010-win32-namespace-and-error.md) lists the rest of this series and the stages that could follow it.
+[SYS-0010](0010-win32-namespace-and-error.md) lists the rest of this series and the stages that could follow it.
 
 * **Directory operations.** `Win32.DirectoryHandle` would be the entry point for enumeration, change notification, and per-directory case sensitivity. `CreateDirectoryW` could also belong on the type.
 * **Named pipes.** `Win32.FileHandle.open` connects to an existing pipe today, but creating one requires `CreateNamedPipeW` or `CreatePipe`. A named-pipe API should also let a client choose an impersonation level, since by default a pipe server can impersonate any client that `open` connects.
