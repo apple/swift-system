@@ -120,6 +120,14 @@ let package = Package(
   products: [
     .library(name: "SystemPackage", targets: ["SystemPackage"]),
   ],
+  traits: [
+    .trait(
+      name: "ExperimentalWin32HandleOwners",
+      description: """
+        Enables Win32.FileHandle, an experimental noncopyable owner for \
+        Windows handles. It may change or be removed in any release.
+        """),
+  ],
   dependencies: [],
   targets: [
     .target(
