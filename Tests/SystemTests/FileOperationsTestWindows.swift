@@ -308,6 +308,24 @@ final class FileOperationsTestWindows: XCTestCase {
     }
   }
 
+  /// Test that file offsets and sizes of 2 GiB or more are not truncated
+  func testLargeFileOffsets() throws {
+    try withTemporaryFilePath(basename: "testLargeFileOffsets") { path in
+      let fd = try FileDescriptor.open(
+        path.appending("test.txt"),
+        .readWrite,
+        options: [.create, .truncate],
+        permissions: .ownerReadWrite
+      )
+      defer { try? fd.close() }
+
+      let size: Int64 = (1 << 31) + 16
+      try fd.resize(to: size)
+      XCTAssertEqual(try fd.seek(offset: 0, from: .end), size)
+      XCTAssertEqual(try fd.seek(offset: size - 4, from: .start), size - 4)
+    }
+  }
+
   func testCloseOnExecOpenOption() throws {
     try withTemporaryFilePath(basename: "testCloseOnExec") { path in
 
