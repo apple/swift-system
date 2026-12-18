@@ -175,6 +175,6 @@ private struct FileHandleTests {
     }
   }
 }
-#endif
+#endif // ExperimentalWin32HandleOwners
 
-#endif
+#endif // os(Windows)
